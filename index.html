@@ -1,0 +1,1282 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, viewport-fit=cover" />
+<title>坐標平面互動練習 | 直角坐標系描點與猜坐標</title>
+
+<!-- 基本 meta -->
+<meta name="description" content="直角坐標平面互動練習工具。描點模式與猜坐標模式雙向訓練，支援各象限、坐標軸、指定範圍。適合國中數學課堂與平板/手機自學使用。" />
+<meta name="author" content="Ryan" />
+<meta name="keywords" content="坐標平面,直角坐標,描點,象限,數學教學,國中數學,互動練習" />
+<meta name="theme-color" content="#e85d3a" />
+<meta name="color-scheme" content="light" />
+
+<!-- iOS Safari / 手機瀏覽器 -->
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="default" />
+<meta name="apple-mobile-web-app-title" content="坐標練習" />
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="format-detection" content="telephone=no" />
+
+<!-- Favicon & App Icons -->
+<link rel="icon" type="image/svg+xml" href="icon.svg" />
+<link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png" />
+<link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png" />
+
+<!-- PWA Manifest -->
+<link rel="manifest" href="manifest.json" />
+
+<!-- Open Graph (社群分享預覽) -->
+<meta property="og:type" content="website" />
+<meta property="og:title" content="坐標平面互動練習" />
+<meta property="og:description" content="描點模式 + 猜坐標模式，認識直角坐標平面上的點。適合國中數學課堂與自學使用。" />
+<meta property="og:image" content="icon-512.png" />
+<meta property="og:locale" content="zh_TW" />
+
+<!-- Twitter Card -->
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:title" content="坐標平面互動練習" />
+<meta name="twitter:description" content="描點模式 + 猜坐標模式，認識直角坐標平面上的點。" />
+<meta name="twitter:image" content="icon-512.png" />
+
+<!-- 字型 -->
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;600;700;900&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet" />
+
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    font-family: 'Noto Sans TC', 'JetBrains Mono', -apple-system, BlinkMacSystemFont, sans-serif;
+    background: #f8f6f1;
+    min-height: 100vh;
+    min-height: 100dvh;
+    -webkit-tap-highlight-color: transparent;
+    overscroll-behavior-y: none;
+  }
+  input[type=number]::-webkit-inner-spin-button,
+  input[type=number]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+  input[type=number] { -moz-appearance: textfield; }
+  ::-webkit-scrollbar { width: 5px; }
+  ::-webkit-scrollbar-thumb { background: #d4cfc6; border-radius: 10px; }
+
+  /* 載入中畫面 —— 在 React 掛載前顯示，避免白畫面 */
+  #loading {
+    position: fixed;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    background: #f8f6f1;
+    color: #8a857e;
+    font-size: 14px;
+    z-index: 9999;
+    transition: opacity 0.3s;
+  }
+  #loading.hidden { opacity: 0; pointer-events: none; }
+  .spinner {
+    width: 36px;
+    height: 36px;
+    border: 3px solid #d4cfc6;
+    border-top-color: #e85d3a;
+    border-radius: 50%;
+    animation: spin 0.8s linear infinite;
+    margin-bottom: 12px;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+</style>
+
+<script crossorigin src="https://cdnjs.cloudflare.com/ajax/libs/react/18.3.1/umd/react.production.min.js"></script>
+<script crossorigin src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.3.1/umd/react-dom.production.min.js"></script>
+</head>
+<body>
+<div id="loading"><div class="spinner"></div><div>載入中…</div></div>
+<div id="root"></div>
+<script>
+const {
+  useState,
+  useRef,
+  useCallback
+} = React;
+const GRID = 10;
+const CELL = 32;
+const CANVAS = GRID * 2 * CELL;
+const PAD = 40;
+const FULL = CANVAS + PAD * 2;
+const LABELS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+const K = {
+  bg: "#f8f6f1",
+  grid: "#d4cfc6",
+  axis: "#3a3632",
+  accent: "#e85d3a",
+  accentLight: "#fdeee9",
+  ok: "#2a9d5c",
+  okLight: "#e6f7ee",
+  err: "#d94040",
+  errLight: "#fde8e8",
+  blue: "#3575d5",
+  blueLight: "#e8f0fc",
+  text: "#3a3632",
+  dim: "#8a857e",
+  card: "#ffffff",
+  shadow: "rgba(58,54,50,0.08)"
+};
+const PT_COLORS = ["#3575d5", "#e85d3a", "#2a9d5c", "#a855f7", "#f59e0b", "#ec4899", "#14b8a6", "#8b5cf6", "#ef4444", "#06b6d4", "#84cc16", "#f97316", "#6366f1", "#10b981", "#e11d48", "#0ea5e9", "#d946ef", "#facc15", "#22d3ee", "#fb923c", "#a3e635", "#c084fc", "#f43f5e", "#2dd4bf", "#fbbf24", "#818cf8"];
+function toC(v) {
+  return PAD + (v + GRID) * CELL;
+}
+function fromC(px) {
+  return Math.round((px - PAD) / CELL - GRID);
+}
+function rand(a, b) {
+  return Math.floor(Math.random() * (b - a + 1)) + a;
+}
+function genPoints(n, diff) {
+  const pts = [],
+    used = new Set();
+  for (let i = 0; i < n; i++) {
+    let x,
+      y,
+      k,
+      t = 0;
+    do {
+      t++;
+      if (diff === "q1") {
+        x = rand(1, GRID);
+        y = rand(1, GRID);
+      } else if (diff === "q2") {
+        x = rand(-GRID, -1);
+        y = rand(1, GRID);
+      } else if (diff === "q3") {
+        x = rand(-GRID, -1);
+        y = rand(-GRID, -1);
+      } else if (diff === "q4") {
+        x = rand(1, GRID);
+        y = rand(-GRID, -1);
+      } else if (diff === "axis") {
+        if (Math.random() < 0.5) {
+          x = rand(-GRID, GRID);
+          y = 0;
+        } else {
+          x = 0;
+          y = rand(-GRID, GRID);
+        }
+        if (x === 0 && y === 0) x = rand(1, GRID);
+      } else if (diff === "int5") {
+        x = rand(-5, 5);
+        y = rand(-5, 5);
+      } else {
+        x = rand(-GRID, GRID);
+        y = rand(-GRID, GRID);
+      }
+      k = `${x},${y}`;
+    } while ((used.has(k) || x === 0 && y === 0) && t < 200);
+    used.add(k);
+    pts.push({
+      x,
+      y
+    });
+  }
+  return pts;
+}
+function CoordGrid({
+  placed,
+  quizDots,
+  activeIdx,
+  onGridClick,
+  results,
+  mode
+}) {
+  const ref = useRef(null);
+  const click = e => {
+    if (!onGridClick) return;
+    const r = ref.current.getBoundingClientRect();
+    const sx = FULL / r.width,
+      sy = FULL / r.height;
+    const x = fromC((e.clientX - r.left) * sx);
+    const y = -fromC((e.clientY - r.top) * sy);
+    if (x >= -GRID && x <= GRID && y >= -GRID && y <= GRID) onGridClick(x, y);
+  };
+  const handleTouch = e => {
+    if (!onGridClick) return;
+    e.preventDefault();
+    const touch = e.changedTouches[0];
+    const r = ref.current.getBoundingClientRect();
+    const sx = FULL / r.width,
+      sy = FULL / r.height;
+    const x = fromC((touch.clientX - r.left) * sx);
+    const y = -fromC((touch.clientY - r.top) * sy);
+    if (x >= -GRID && x <= GRID && y >= -GRID && y <= GRID) onGridClick(x, y);
+  };
+  const lines = [];
+  for (let i = -GRID; i <= GRID; i++) {
+    const c = toC(i),
+      isA = i === 0;
+    lines.push(/*#__PURE__*/React.createElement("line", {
+      key: `v${i}`,
+      x1: c,
+      y1: PAD,
+      x2: c,
+      y2: PAD + CANVAS,
+      stroke: isA ? K.axis : K.grid,
+      strokeWidth: isA ? 2.2 : i % 5 === 0 ? 1.2 : 0.6
+    }));
+    lines.push(/*#__PURE__*/React.createElement("line", {
+      key: `h${i}`,
+      x1: PAD,
+      y1: c,
+      x2: PAD + CANVAS,
+      y2: c,
+      stroke: isA ? K.axis : K.grid,
+      strokeWidth: isA ? 2.2 : i % 5 === 0 ? 1.2 : 0.6
+    }));
+  }
+  const nums = [];
+  for (let i = -GRID; i <= GRID; i++) {
+    if (i === 0 || i % 2 !== 0) continue;
+    nums.push(/*#__PURE__*/React.createElement("text", {
+      key: `nx${i}`,
+      x: toC(i),
+      y: toC(0) + 18,
+      textAnchor: "middle",
+      fontSize: "11",
+      fill: K.dim,
+      fontFamily: "'JetBrains Mono',monospace"
+    }, i));
+    nums.push(/*#__PURE__*/React.createElement("text", {
+      key: `ny${i}`,
+      x: toC(0) - 10,
+      y: toC(-i) + 4,
+      textAnchor: "end",
+      fontSize: "11",
+      fill: K.dim,
+      fontFamily: "'JetBrains Mono',monospace"
+    }, i));
+  }
+  const renderPlaced = (items, resArr, correctPts) => items.map((p, i) => {
+    if (!p) return null;
+    const col = PT_COLORS[i % PT_COLORS.length];
+    const r = resArr?.[i];
+    const checked = r !== undefined;
+    const fillC = !checked ? col : r ? K.ok : K.err;
+    const isAct = activeIdx === i && !checked;
+    return /*#__PURE__*/React.createElement("g", {
+      key: `pl${i}`
+    }, checked && /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("line", {
+      x1: toC(p.x),
+      y1: toC(0),
+      x2: toC(p.x),
+      y2: toC(-p.y),
+      stroke: fillC,
+      strokeWidth: 1,
+      strokeDasharray: "3,3",
+      opacity: 0.4
+    }), /*#__PURE__*/React.createElement("line", {
+      x1: toC(0),
+      y1: toC(-p.y),
+      x2: toC(p.x),
+      y2: toC(-p.y),
+      stroke: fillC,
+      strokeWidth: 1,
+      strokeDasharray: "3,3",
+      opacity: 0.4
+    })), /*#__PURE__*/React.createElement("circle", {
+      cx: toC(p.x),
+      cy: toC(-p.y),
+      r: 9,
+      fill: fillC,
+      stroke: "#fff",
+      strokeWidth: isAct ? 3.5 : 2.5
+    }, /*#__PURE__*/React.createElement("animate", {
+      attributeName: "r",
+      from: "0",
+      to: "9",
+      dur: "0.25s",
+      fill: "freeze"
+    })), isAct && /*#__PURE__*/React.createElement("circle", {
+      cx: toC(p.x),
+      cy: toC(-p.y),
+      r: 15,
+      fill: "none",
+      stroke: col,
+      strokeWidth: 2.5,
+      opacity: 0.4
+    }, /*#__PURE__*/React.createElement("animate", {
+      attributeName: "r",
+      from: "9",
+      to: "20",
+      dur: "1s",
+      repeatCount: "indefinite"
+    }), /*#__PURE__*/React.createElement("animate", {
+      attributeName: "opacity",
+      from: "0.5",
+      to: "0",
+      dur: "1s",
+      repeatCount: "indefinite"
+    })), /*#__PURE__*/React.createElement("text", {
+      x: toC(p.x),
+      y: toC(-p.y) + 1,
+      textAnchor: "middle",
+      dominantBaseline: "central",
+      fontSize: "11",
+      fontWeight: "800",
+      fill: "#fff",
+      fontFamily: "'JetBrains Mono',monospace"
+    }, LABELS[i]), checked && !r && correctPts && correctPts[i] && /*#__PURE__*/React.createElement("g", null, /*#__PURE__*/React.createElement("circle", {
+      cx: toC(correctPts[i].x),
+      cy: toC(-correctPts[i].y),
+      r: 9,
+      fill: "none",
+      stroke: K.ok,
+      strokeWidth: 2.5,
+      strokeDasharray: "4,3"
+    }), /*#__PURE__*/React.createElement("text", {
+      x: toC(correctPts[i].x),
+      y: toC(-correctPts[i].y) + 1,
+      textAnchor: "middle",
+      dominantBaseline: "central",
+      fontSize: "10",
+      fontWeight: "800",
+      fill: K.ok,
+      fontFamily: "'JetBrains Mono',monospace"
+    }, LABELS[i]), /*#__PURE__*/React.createElement("line", {
+      x1: toC(correctPts[i].x),
+      y1: toC(0),
+      x2: toC(correctPts[i].x),
+      y2: toC(-correctPts[i].y),
+      stroke: K.ok,
+      strokeWidth: 1,
+      strokeDasharray: "3,3",
+      opacity: 0.3
+    }), /*#__PURE__*/React.createElement("line", {
+      x1: toC(0),
+      y1: toC(-correctPts[i].y),
+      x2: toC(correctPts[i].x),
+      y2: toC(-correctPts[i].y),
+      stroke: K.ok,
+      strokeWidth: 1,
+      strokeDasharray: "3,3",
+      opacity: 0.3
+    })));
+  });
+  const renderQuiz = (items, resArr) => items.map((p, i) => {
+    const col = PT_COLORS[i % PT_COLORS.length];
+    const r = resArr?.[i];
+    const checked = r !== undefined;
+    return /*#__PURE__*/React.createElement("g", {
+      key: `q${i}`
+    }, checked && /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("line", {
+      x1: toC(p.x),
+      y1: toC(0),
+      x2: toC(p.x),
+      y2: toC(-p.y),
+      stroke: r ? K.ok : K.err,
+      strokeWidth: 1,
+      strokeDasharray: "3,3",
+      opacity: 0.4
+    }), /*#__PURE__*/React.createElement("line", {
+      x1: toC(0),
+      y1: toC(-p.y),
+      x2: toC(p.x),
+      y2: toC(-p.y),
+      stroke: r ? K.ok : K.err,
+      strokeWidth: 1,
+      strokeDasharray: "3,3",
+      opacity: 0.4
+    })), /*#__PURE__*/React.createElement("circle", {
+      cx: toC(p.x),
+      cy: toC(-p.y),
+      r: 9,
+      fill: checked ? r ? K.ok : K.err : col,
+      stroke: "#fff",
+      strokeWidth: 2.5
+    }, /*#__PURE__*/React.createElement("animate", {
+      attributeName: "r",
+      from: "0",
+      to: "9",
+      dur: "0.25s",
+      fill: "freeze"
+    })), /*#__PURE__*/React.createElement("text", {
+      x: toC(p.x),
+      y: toC(-p.y) + 1,
+      textAnchor: "middle",
+      dominantBaseline: "central",
+      fontSize: "11",
+      fontWeight: "800",
+      fill: "#fff",
+      fontFamily: "'JetBrains Mono',monospace"
+    }, LABELS[i]), !checked && /*#__PURE__*/React.createElement("circle", {
+      cx: toC(p.x),
+      cy: toC(-p.y),
+      r: 16,
+      fill: "none",
+      stroke: col,
+      strokeWidth: 2,
+      opacity: 0.3
+    }, /*#__PURE__*/React.createElement("animate", {
+      attributeName: "r",
+      from: "9",
+      to: "20",
+      dur: "1.2s",
+      repeatCount: "indefinite"
+    }), /*#__PURE__*/React.createElement("animate", {
+      attributeName: "opacity",
+      from: "0.4",
+      to: "0",
+      dur: "1.2s",
+      repeatCount: "indefinite"
+    })), checked && /*#__PURE__*/React.createElement("text", {
+      x: toC(p.x) + 14,
+      y: toC(-p.y) - 12,
+      fontSize: "11",
+      fontWeight: "700",
+      fill: r ? K.ok : K.err,
+      fontFamily: "'JetBrains Mono',monospace"
+    }, "(", p.x, ",", p.y, ")"));
+  });
+  return /*#__PURE__*/React.createElement("svg", {
+    ref: ref,
+    viewBox: `0 0 ${FULL} ${FULL}`,
+    style: {
+      width: "100%",
+      maxWidth: 560,
+      cursor: onGridClick ? "crosshair" : "default",
+      background: K.bg,
+      borderRadius: 12,
+      border: `1px solid ${K.grid}`,
+      touchAction: "none"
+    },
+    onClick: click,
+    onTouchEnd: handleTouch
+  }, /*#__PURE__*/React.createElement("rect", {
+    x: PAD,
+    y: PAD,
+    width: CANVAS,
+    height: CANVAS,
+    fill: K.bg
+  }), lines, /*#__PURE__*/React.createElement("polygon", {
+    points: `${toC(0)},${PAD - 10} ${toC(0) - 5},${PAD + 2} ${toC(0) + 5},${PAD + 2}`,
+    fill: K.axis
+  }), /*#__PURE__*/React.createElement("polygon", {
+    points: `${PAD + CANVAS + 10},${toC(0)} ${PAD + CANVAS - 2},${toC(0) - 5} ${PAD + CANVAS - 2},${toC(0) + 5}`,
+    fill: K.axis
+  }), /*#__PURE__*/React.createElement("text", {
+    x: PAD + CANVAS + 16,
+    y: toC(0) + 5,
+    fontSize: "14",
+    fontWeight: "700",
+    fill: K.axis,
+    fontFamily: "'JetBrains Mono',monospace"
+  }, "x"), /*#__PURE__*/React.createElement("text", {
+    x: toC(0) + 8,
+    y: PAD - 10,
+    fontSize: "14",
+    fontWeight: "700",
+    fill: K.axis,
+    fontFamily: "'JetBrains Mono',monospace"
+  }, "y"), /*#__PURE__*/React.createElement("text", {
+    x: toC(0) - 10,
+    y: toC(0) + 18,
+    textAnchor: "end",
+    fontSize: "12",
+    fontWeight: "600",
+    fill: K.axis,
+    fontFamily: "'JetBrains Mono',monospace"
+  }, "O"), nums, mode === "plot" && renderPlaced(placed.map, results, placed.correct), mode === "quiz" && renderQuiz(quizDots, results));
+}
+function App() {
+  const [mode, setMode] = useState("plot");
+  const [difficulty, setDifficulty] = useState("all");
+  const [numPoints, setNumPoints] = useState(3);
+  const [customNum, setCustomNum] = useState("");
+  const [stats, setStats] = useState({
+    correct: 0,
+    total: 0
+  });
+  const [plotTargets, setPlotTargets] = useState([]);
+  const [plotPlaced, setPlotPlaced] = useState([]);
+  const [plotActive, setPlotActive] = useState(0);
+  const [plotResults, setPlotResults] = useState(null);
+  const [plotStarted, setPlotStarted] = useState(false);
+  const [quizPoints, setQuizPoints] = useState([]);
+  const [quizAnswers, setQuizAnswers] = useState([]);
+  const [quizResults, setQuizResults] = useState(null);
+  const [quizStarted, setQuizStarted] = useState(false);
+  const DIFF_OPTS = [{
+    key: "q1",
+    label: "第一象限"
+  }, {
+    key: "q2",
+    label: "第二象限"
+  }, {
+    key: "q3",
+    label: "第三象限"
+  }, {
+    key: "q4",
+    label: "第四象限"
+  }, {
+    key: "axis",
+    label: "坐標軸上"
+  }, {
+    key: "int5",
+    label: "±5 以內"
+  }, {
+    key: "all",
+    label: "完整範圍"
+  }];
+  const NUM_PRE = [1, 2, 3, 5, 8, 10];
+  const startPlot = useCallback(() => {
+    const n = Math.max(1, Math.min(numPoints, 26));
+    const pts = genPoints(n, difficulty);
+    setPlotTargets(pts);
+    setPlotPlaced(new Array(n).fill(null));
+    setPlotActive(0);
+    setPlotResults(null);
+    setPlotStarted(true);
+  }, [numPoints, difficulty]);
+  const onPlotGridClick = (x, y) => {
+    if (plotResults) return;
+    if (plotActive === null || plotActive === undefined) return;
+    setPlotPlaced(prev => {
+      const next = [...prev];
+      next[plotActive] = {
+        x,
+        y
+      };
+      return next;
+    });
+    setTimeout(() => {
+      setPlotPlaced(cur => {
+        for (let j = 1; j <= cur.length; j++) {
+          const idx = (plotActive + j) % cur.length;
+          if (!cur[idx]) {
+            setPlotActive(idx);
+            return cur;
+          }
+        }
+        return cur;
+      });
+    }, 50);
+  };
+  const checkPlot = () => {
+    const res = plotTargets.map((t, i) => {
+      const p = plotPlaced[i];
+      return p && p.x === t.x && p.y === t.y;
+    });
+    setPlotResults(res);
+    setStats(prev => ({
+      correct: prev.correct + res.filter(Boolean).length,
+      total: prev.total + plotTargets.length
+    }));
+  };
+  const allPlotPlaced = plotPlaced.every(p => p !== null);
+  const startQuiz = useCallback(() => {
+    const n = Math.max(1, Math.min(numPoints, 26));
+    const pts = genPoints(n, difficulty);
+    setQuizPoints(pts);
+    setQuizAnswers(pts.map(() => ({
+      x: "",
+      y: ""
+    })));
+    setQuizResults(null);
+    setQuizStarted(true);
+  }, [numPoints, difficulty]);
+  const checkQuiz = () => {
+    const res = quizPoints.map((p, i) => {
+      const gx = parseInt(quizAnswers[i].x),
+        gy = parseInt(quizAnswers[i].y);
+      return !isNaN(gx) && !isNaN(gy) && gx === p.x && gy === p.y;
+    });
+    setQuizResults(res);
+    setStats(prev => ({
+      correct: prev.correct + res.filter(Boolean).length,
+      total: prev.total + quizPoints.length
+    }));
+  };
+  const updateQuizAns = (i, axis, val) => {
+    setQuizAnswers(prev => {
+      const n = [...prev];
+      n[i] = {
+        ...n[i],
+        [axis]: val
+      };
+      return n;
+    });
+  };
+  const card = {
+    background: K.card,
+    borderRadius: 16,
+    padding: 20,
+    boxShadow: `0 2px 16px ${K.shadow}`,
+    border: `1px solid ${K.grid}`
+  };
+  const btnBase = {
+    padding: "10px 22px",
+    borderRadius: 10,
+    fontSize: 15,
+    fontWeight: 700,
+    cursor: "pointer",
+    transition: "all 0.2s",
+    fontFamily: "'Noto Sans TC',sans-serif",
+    border: "none"
+  };
+  const inputBase = {
+    width: 48,
+    padding: "6px 4px",
+    border: `2px solid ${K.grid}`,
+    borderRadius: 10,
+    fontSize: 15,
+    fontWeight: 700,
+    textAlign: "center",
+    outline: "none",
+    fontFamily: "'JetBrains Mono',monospace",
+    background: K.card,
+    color: K.text
+  };
+  const msgBox = ok => ({
+    padding: "8px 14px",
+    borderRadius: 8,
+    fontSize: 14,
+    fontWeight: 600,
+    background: ok ? K.okLight : K.errLight,
+    color: ok ? K.ok : K.err,
+    border: `1px solid ${ok ? K.ok + "33" : K.err + "33"}`
+  });
+  const modeBtn = (active, color) => ({
+    ...btnBase,
+    background: active ? color : "transparent",
+    color: active ? "#fff" : K.text,
+    border: active ? "none" : `2px solid ${K.grid}`
+  });
+  const diffBtn = active => ({
+    padding: "5px 12px",
+    borderRadius: 8,
+    fontSize: 12,
+    fontWeight: 600,
+    cursor: "pointer",
+    border: active ? `2px solid ${K.blue}` : `1px solid ${K.grid}`,
+    background: active ? K.blueLight : "transparent",
+    color: active ? K.blue : K.dim
+  });
+  const numBtn = active => ({
+    padding: "5px 14px",
+    borderRadius: 8,
+    fontSize: 13,
+    fontWeight: 700,
+    cursor: "pointer",
+    border: active ? `2px solid ${K.blue}` : `1px solid ${K.grid}`,
+    background: active ? K.blueLight : "transparent",
+    color: active ? K.blue : K.dim
+  });
+  const SetupPanel = ({
+    title,
+    icon,
+    color,
+    onStart,
+    label
+  }) => /*#__PURE__*/React.createElement("div", {
+    style: card
+  }, /*#__PURE__*/React.createElement("h3", {
+    style: {
+      margin: "0 0 4px",
+      fontSize: 16,
+      fontWeight: 700,
+      color
+    }
+  }, icon, " ", title), /*#__PURE__*/React.createElement("p", {
+    style: {
+      margin: "0 0 14px",
+      fontSize: 13,
+      color: K.dim
+    }
+  }, "\u9078\u64C7\u7BC4\u570D\u8207\u51FA\u984C\u6578\u91CF"), /*#__PURE__*/React.createElement("div", {
+    style: {
+      marginBottom: 14
+    }
+  }, /*#__PURE__*/React.createElement("div", {
+    style: {
+      fontSize: 13,
+      fontWeight: 700,
+      color: K.text,
+      marginBottom: 6
+    }
+  }, "\u7BC4\u570D\u96E3\u5EA6"), /*#__PURE__*/React.createElement("div", {
+    style: {
+      display: "flex",
+      flexWrap: "wrap",
+      gap: 5
+    }
+  }, DIFF_OPTS.map(d => /*#__PURE__*/React.createElement("button", {
+    key: d.key,
+    onClick: () => setDifficulty(d.key),
+    style: diffBtn(difficulty === d.key)
+  }, d.label)))), /*#__PURE__*/React.createElement("div", {
+    style: {
+      marginBottom: 16
+    }
+  }, /*#__PURE__*/React.createElement("div", {
+    style: {
+      fontSize: 13,
+      fontWeight: 700,
+      color: K.text,
+      marginBottom: 6
+    }
+  }, "\u51FA\u984C\u6578\u91CF"), /*#__PURE__*/React.createElement("div", {
+    style: {
+      display: "flex",
+      flexWrap: "wrap",
+      gap: 5,
+      alignItems: "center"
+    }
+  }, NUM_PRE.map(n => /*#__PURE__*/React.createElement("button", {
+    key: n,
+    onClick: () => {
+      setNumPoints(n);
+      setCustomNum("");
+    },
+    style: numBtn(numPoints === n && !customNum)
+  }, n)), /*#__PURE__*/React.createElement("span", {
+    style: {
+      fontSize: 12,
+      color: K.dim,
+      marginLeft: 4
+    }
+  }, "\u6216"), /*#__PURE__*/React.createElement("input", {
+    type: "number",
+    min: "1",
+    max: "26",
+    value: customNum,
+    placeholder: "\u81EA\u8A02",
+    onChange: e => {
+      setCustomNum(e.target.value);
+      const v = parseInt(e.target.value);
+      if (!isNaN(v) && v >= 1 && v <= 26) setNumPoints(v);
+    },
+    style: {
+      ...inputBase,
+      width: 60,
+      fontSize: 13
+    }
+  }))), /*#__PURE__*/React.createElement("button", {
+    onClick: onStart,
+    style: {
+      ...btnBase,
+      background: color,
+      color: "#fff",
+      width: "100%",
+      fontSize: 16
+    }
+  }, label, "\uFF08", numPoints, " \u500B\u9EDE\uFF09"), stats.total > 0 && /*#__PURE__*/React.createElement("div", {
+    style: {
+      marginTop: 14,
+      padding: "10px 14px",
+      background: K.blueLight,
+      borderRadius: 10,
+      display: "flex",
+      justifyContent: "space-between",
+      alignItems: "center"
+    }
+  }, /*#__PURE__*/React.createElement("span", {
+    style: {
+      fontSize: 13,
+      fontWeight: 600,
+      color: K.blue
+    }
+  }, "\uD83D\uDCCA \u7D2F\u8A08\uFF1A", stats.correct, "/", stats.total, "\uFF08", Math.round(stats.correct / stats.total * 100), "%\uFF09"), /*#__PURE__*/React.createElement("button", {
+    onClick: () => setStats({
+      correct: 0,
+      total: 0
+    }),
+    style: {
+      background: "none",
+      border: "none",
+      color: K.dim,
+      fontSize: 11,
+      cursor: "pointer"
+    }
+  }, "\u6E05\u9664")));
+  const plotAllOk = plotResults && plotResults.every(Boolean);
+  const plotOkN = plotResults ? plotResults.filter(Boolean).length : 0;
+  const quizAllOk = quizResults && quizResults.every(Boolean);
+  const quizOkN = quizResults ? quizResults.filter(Boolean).length : 0;
+  return /*#__PURE__*/React.createElement("div", {
+    style: {
+      padding: "20px 12px"
+    }
+  }, /*#__PURE__*/React.createElement("div", {
+    style: {
+      maxWidth: 1020,
+      margin: "0 auto"
+    }
+  }, /*#__PURE__*/React.createElement("div", {
+    style: {
+      textAlign: "center",
+      marginBottom: 20
+    }
+  }, /*#__PURE__*/React.createElement("h1", {
+    style: {
+      fontSize: 26,
+      fontWeight: 900,
+      color: K.text,
+      margin: 0
+    }
+  }, "\uD83D\uDCD0 \u5750\u6A19\u5E73\u9762\u4E92\u52D5\u7DF4\u7FD2"), /*#__PURE__*/React.createElement("p", {
+    style: {
+      color: K.dim,
+      fontSize: 13,
+      margin: "4px 0 0"
+    }
+  }, "\u8A8D\u8B58\u76F4\u89D2\u5750\u6A19\u5E73\u9762\u4E0A\u7684\u9EDE")), /*#__PURE__*/React.createElement("div", {
+    style: {
+      display: "flex",
+      justifyContent: "center",
+      gap: 8,
+      marginBottom: 20
+    }
+  }, /*#__PURE__*/React.createElement("button", {
+    onClick: () => {
+      setMode("plot");
+      setPlotStarted(false);
+      setPlotResults(null);
+    },
+    style: modeBtn(mode === "plot", K.accent)
+  }, "\uD83C\uDFAF \u63CF\u9EDE\u6A21\u5F0F"), /*#__PURE__*/React.createElement("button", {
+    onClick: () => {
+      setMode("quiz");
+      setQuizStarted(false);
+      setQuizResults(null);
+    },
+    style: modeBtn(mode === "quiz", K.blue)
+  }, "\uD83E\uDDE9 \u731C\u5750\u6A19\u6A21\u5F0F")), /*#__PURE__*/React.createElement("div", {
+    style: {
+      display: "flex",
+      gap: 20,
+      flexWrap: "wrap",
+      justifyContent: "center",
+      alignItems: "flex-start"
+    }
+  }, /*#__PURE__*/React.createElement("div", {
+    style: {
+      flex: "1 1 360px",
+      maxWidth: 560
+    }
+  }, /*#__PURE__*/React.createElement(CoordGrid, {
+    placed: mode === "plot" ? {
+      map: plotPlaced,
+      correct: plotTargets
+    } : {
+      map: [],
+      correct: []
+    },
+    quizDots: mode === "quiz" ? quizPoints : [],
+    activeIdx: mode === "plot" && !plotResults ? plotActive : null,
+    onGridClick: mode === "plot" && plotStarted && !plotResults ? onPlotGridClick : null,
+    results: mode === "plot" ? plotResults : mode === "quiz" ? quizResults : null,
+    mode: mode
+  }), mode === "plot" && plotStarted && !plotResults && /*#__PURE__*/React.createElement("div", {
+    style: {
+      textAlign: "center",
+      marginTop: 8,
+      fontSize: 13,
+      color: K.dim
+    }
+  }, "\uD83D\uDC46 \u9EDE\u64CA\u5750\u6A19\u5E73\u9762\uFF0C\u5C07 ", /*#__PURE__*/React.createElement("strong", {
+    style: {
+      color: PT_COLORS[plotActive % PT_COLORS.length]
+    }
+  }, LABELS[plotActive]), " \u653E\u5230\u6B63\u78BA\u4F4D\u7F6E")), /*#__PURE__*/React.createElement("div", {
+    style: {
+      flex: "1 1 280px",
+      maxWidth: 380,
+      display: "flex",
+      flexDirection: "column",
+      gap: 14
+    }
+  }, mode === "plot" && !plotStarted && /*#__PURE__*/React.createElement(SetupPanel, {
+    title: "\u63CF\u9EDE\u6A21\u5F0F",
+    icon: "\uD83C\uDFAF",
+    color: K.accent,
+    onStart: startPlot,
+    label: "\u958B\u59CB\u63CF\u9EDE"
+  }), mode === "plot" && plotStarted && /*#__PURE__*/React.createElement("div", {
+    style: card
+  }, /*#__PURE__*/React.createElement("div", {
+    style: {
+      display: "flex",
+      justifyContent: "space-between",
+      alignItems: "center",
+      marginBottom: 10
+    }
+  }, /*#__PURE__*/React.createElement("h3", {
+    style: {
+      margin: 0,
+      fontSize: 16,
+      fontWeight: 700,
+      color: K.accent
+    }
+  }, "\uD83C\uDFAF \u8ACB\u5728\u5E73\u9762\u4E0A\u63CF\u9EDE"), /*#__PURE__*/React.createElement("span", {
+    style: {
+      fontSize: 12,
+      fontWeight: 600,
+      color: K.dim
+    }
+  }, plotTargets.length, " \u500B\u9EDE")), /*#__PURE__*/React.createElement("p", {
+    style: {
+      margin: "0 0 10px",
+      fontSize: 13,
+      color: K.dim
+    }
+  }, "\u9EDE\u9078\u4E0B\u65B9\u5B57\u6BCD\u9078\u64C7\u8981\u653E\u7684\u9EDE\uFF0C\u518D\u5230\u5750\u6A19\u5E73\u9762\u4E0A\u9EDE\u64CA\u6B63\u78BA\u4F4D\u7F6E"), /*#__PURE__*/React.createElement("div", {
+    style: {
+      display: "flex",
+      flexDirection: "column",
+      gap: 6,
+      maxHeight: 340,
+      overflowY: "auto",
+      paddingRight: 4
+    }
+  }, plotTargets.map((t, i) => {
+    const col = PT_COLORS[i % PT_COLORS.length];
+    const placed = plotPlaced[i];
+    const r = plotResults?.[i];
+    const checked = r !== undefined;
+    const isAct = plotActive === i && !checked;
+    const borderCol = checked ? r ? K.ok : K.err : isAct ? col : K.grid;
+    const bgCol = checked ? r ? K.okLight : K.errLight : isAct ? col + "12" : "transparent";
+    return /*#__PURE__*/React.createElement("div", {
+      key: i,
+      onClick: () => {
+        if (!plotResults) setPlotActive(i);
+      },
+      style: {
+        display: "flex",
+        alignItems: "center",
+        gap: 8,
+        padding: "8px 12px",
+        borderRadius: 10,
+        border: `2px solid ${borderCol}`,
+        background: bgCol,
+        cursor: plotResults ? "default" : "pointer",
+        transition: "all 0.2s"
+      }
+    }, /*#__PURE__*/React.createElement("span", {
+      style: {
+        display: "inline-flex",
+        alignItems: "center",
+        justifyContent: "center",
+        width: 28,
+        height: 28,
+        borderRadius: "50%",
+        fontSize: 14,
+        fontWeight: 800,
+        color: "#fff",
+        background: checked ? r ? K.ok : K.err : col,
+        fontFamily: "'JetBrains Mono',monospace",
+        flexShrink: 0
+      }
+    }, LABELS[i]), /*#__PURE__*/React.createElement("span", {
+      style: {
+        fontSize: 15,
+        fontWeight: 700,
+        fontFamily: "'JetBrains Mono',monospace",
+        color: K.text
+      }
+    }, "(", t.x, ", ", t.y, ")"), /*#__PURE__*/React.createElement("span", {
+      style: {
+        marginLeft: "auto",
+        fontSize: 13,
+        fontWeight: 600,
+        fontFamily: "'JetBrains Mono',monospace",
+        color: K.dim
+      }
+    }, checked ? /*#__PURE__*/React.createElement("span", {
+      style: {
+        color: r ? K.ok : K.err
+      }
+    }, "\u4F60\u7684\u7B54\u6848\uFF1A(", placed.x, ",", placed.y, ")") : placed ? /*#__PURE__*/React.createElement("span", {
+      style: {
+        color: col
+      }
+    }, "\u2713 \u5DF2\u653E\u7F6E") : /*#__PURE__*/React.createElement("span", {
+      style: {
+        color: K.dim,
+        opacity: 0.5
+      }
+    }, "\u672A\u653E\u7F6E")), checked && /*#__PURE__*/React.createElement("span", {
+      style: {
+        fontSize: 16,
+        flexShrink: 0
+      }
+    }, r ? "✅" : "❌"));
+  })), /*#__PURE__*/React.createElement("div", {
+    style: {
+      display: "flex",
+      gap: 8,
+      marginTop: 14
+    }
+  }, !plotResults ? /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("button", {
+    onClick: checkPlot,
+    disabled: !allPlotPlaced,
+    style: {
+      ...btnBase,
+      background: allPlotPlaced ? K.accent : K.grid,
+      color: allPlotPlaced ? "#fff" : K.dim,
+      flex: 1,
+      cursor: allPlotPlaced ? "pointer" : "not-allowed"
+    }
+  }, "\u2714 \u78BA\u8A8D\u7B54\u6848"), /*#__PURE__*/React.createElement("button", {
+    onClick: () => {
+      setPlotPlaced(new Array(plotTargets.length).fill(null));
+      setPlotActive(0);
+    },
+    style: {
+      ...btnBase,
+      background: "transparent",
+      color: K.dim,
+      border: `2px solid ${K.grid}`
+    }
+  }, "\u21BA \u91CD\u7F6E")) : /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("button", {
+    onClick: startPlot,
+    style: {
+      ...btnBase,
+      background: K.accent,
+      color: "#fff",
+      flex: 1
+    }
+  }, "\u279C \u518D\u4F86\u4E00\u6B21"), /*#__PURE__*/React.createElement("button", {
+    onClick: () => {
+      setPlotStarted(false);
+      setPlotResults(null);
+    },
+    style: {
+      ...btnBase,
+      background: "transparent",
+      color: K.dim,
+      border: `2px solid ${K.grid}`,
+      flex: 1
+    }
+  }, "\u2699 \u91CD\u65B0\u8A2D\u5B9A"))), plotResults && /*#__PURE__*/React.createElement("div", {
+    style: {
+      ...msgBox(plotAllOk),
+      marginTop: 12,
+      textAlign: "center"
+    }
+  }, plotAllOk ? `🎉 全部正確！${plotTargets.length} / ${plotTargets.length}` : `答對 ${plotOkN} / ${plotTargets.length}，綠色虛線圈為正確位置`)), mode === "quiz" && !quizStarted && /*#__PURE__*/React.createElement(SetupPanel, {
+    title: "\u731C\u5750\u6A19\u6A21\u5F0F",
+    icon: "\uD83E\uDDE9",
+    color: K.blue,
+    onStart: startQuiz,
+    label: "\u958B\u59CB\u4F5C\u7B54"
+  }), mode === "quiz" && quizStarted && /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("div", {
+    style: card
+  }, /*#__PURE__*/React.createElement("div", {
+    style: {
+      display: "flex",
+      justifyContent: "space-between",
+      alignItems: "center",
+      marginBottom: 10
+    }
+  }, /*#__PURE__*/React.createElement("h3", {
+    style: {
+      margin: 0,
+      fontSize: 16,
+      fontWeight: 700,
+      color: K.blue
+    }
+  }, "\uD83E\uDDE9 \u8F38\u5165\u5404\u9EDE\u5750\u6A19"), /*#__PURE__*/React.createElement("span", {
+    style: {
+      fontSize: 12,
+      fontWeight: 600,
+      color: K.dim
+    }
+  }, quizPoints.length, " \u500B\u9EDE")), /*#__PURE__*/React.createElement("div", {
+    style: {
+      display: "flex",
+      flexDirection: "column",
+      gap: 8,
+      maxHeight: 380,
+      overflowY: "auto",
+      paddingRight: 4
+    }
+  }, quizPoints.map((_, i) => {
+    const col = PT_COLORS[i % PT_COLORS.length];
+    const r = quizResults?.[i];
+    const checked = r !== undefined;
+    const borderCol = !checked ? K.grid : r ? K.ok : K.err;
+    return /*#__PURE__*/React.createElement("div", {
+      key: i,
+      style: {
+        display: "flex",
+        alignItems: "center",
+        gap: 6,
+        padding: "6px 10px",
+        borderRadius: 10,
+        background: !checked ? "transparent" : r ? K.okLight : K.errLight,
+        border: `1.5px solid ${borderCol}`,
+        transition: "all 0.3s"
+      }
+    }, /*#__PURE__*/React.createElement("span", {
+      style: {
+        display: "inline-flex",
+        alignItems: "center",
+        justifyContent: "center",
+        width: 26,
+        height: 26,
+        borderRadius: "50%",
+        fontSize: 13,
+        fontWeight: 800,
+        color: "#fff",
+        background: !checked ? col : r ? K.ok : K.err,
+        fontFamily: "'JetBrains Mono',monospace",
+        flexShrink: 0
+      }
+    }, LABELS[i]), /*#__PURE__*/React.createElement("span", {
+      style: {
+        fontSize: 17,
+        fontWeight: 700,
+        fontFamily: "'JetBrains Mono',monospace"
+      }
+    }, "("), /*#__PURE__*/React.createElement("input", {
+      type: "number",
+      value: quizAnswers[i]?.x ?? "",
+      disabled: !!quizResults,
+      onChange: e => updateQuizAns(i, "x", e.target.value),
+      style: {
+        ...inputBase,
+        borderColor: borderCol
+      }
+    }), /*#__PURE__*/React.createElement("span", {
+      style: {
+        fontSize: 17,
+        fontWeight: 700,
+        fontFamily: "'JetBrains Mono',monospace"
+      }
+    }, ","), /*#__PURE__*/React.createElement("input", {
+      type: "number",
+      value: quizAnswers[i]?.y ?? "",
+      disabled: !!quizResults,
+      onChange: e => updateQuizAns(i, "y", e.target.value),
+      onKeyDown: e => {
+        if (e.key === "Enter" && !quizResults && i === quizPoints.length - 1) checkQuiz();
+      },
+      style: {
+        ...inputBase,
+        borderColor: borderCol
+      }
+    }), /*#__PURE__*/React.createElement("span", {
+      style: {
+        fontSize: 17,
+        fontWeight: 700,
+        fontFamily: "'JetBrains Mono',monospace"
+      }
+    }, ")"), checked && /*#__PURE__*/React.createElement("span", {
+      style: {
+        fontSize: 16,
+        marginLeft: 2
+      }
+    }, r ? "✅" : "❌"), checked && !r && /*#__PURE__*/React.createElement("span", {
+      style: {
+        fontSize: 11,
+        color: K.err,
+        fontWeight: 700,
+        fontFamily: "'JetBrains Mono',monospace",
+        marginLeft: 2
+      }
+    }, "\u2192 (", quizPoints[i].x, ",", quizPoints[i].y, ")"));
+  })), /*#__PURE__*/React.createElement("div", {
+    style: {
+      display: "flex",
+      gap: 8,
+      marginTop: 14
+    }
+  }, !quizResults ? /*#__PURE__*/React.createElement("button", {
+    onClick: checkQuiz,
+    style: {
+      ...btnBase,
+      background: K.blue,
+      color: "#fff",
+      flex: 1
+    }
+  }, "\u2714 \u78BA\u8A8D\u7B54\u6848") : /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("button", {
+    onClick: startQuiz,
+    style: {
+      ...btnBase,
+      background: K.blue,
+      color: "#fff",
+      flex: 1
+    }
+  }, "\u279C \u518D\u4F86\u4E00\u6B21"), /*#__PURE__*/React.createElement("button", {
+    onClick: () => {
+      setQuizStarted(false);
+      setQuizPoints([]);
+      setQuizResults(null);
+    },
+    style: {
+      ...btnBase,
+      background: "transparent",
+      color: K.dim,
+      border: `2px solid ${K.grid}`,
+      flex: 1
+    }
+  }, "\u2699 \u91CD\u65B0\u8A2D\u5B9A"))), quizResults && /*#__PURE__*/React.createElement("div", {
+    style: {
+      ...msgBox(quizAllOk),
+      marginTop: 12,
+      textAlign: "center"
+    }
+  }, quizAllOk ? `🎉 全部正確！${quizPoints.length} / ${quizPoints.length}` : `答對 ${quizOkN} / ${quizPoints.length}，錯誤的題目已標示正確答案`)), stats.total > 0 && /*#__PURE__*/React.createElement("div", {
+    style: {
+      ...card,
+      padding: 14
+    }
+  }, /*#__PURE__*/React.createElement("div", {
+    style: {
+      display: "flex",
+      justifyContent: "space-between",
+      alignItems: "center"
+    }
+  }, /*#__PURE__*/React.createElement("span", {
+    style: {
+      fontSize: 13,
+      fontWeight: 600,
+      color: K.blue
+    }
+  }, "\uD83D\uDCCA \u7D2F\u8A08\uFF1A", stats.correct, "/", stats.total, "\uFF08", Math.round(stats.correct / stats.total * 100), "%\uFF09"), /*#__PURE__*/React.createElement("button", {
+    onClick: () => setStats({
+      correct: 0,
+      total: 0
+    }),
+    style: {
+      background: "none",
+      border: "none",
+      color: K.dim,
+      fontSize: 11,
+      cursor: "pointer"
+    }
+  }, "\u6E05\u9664"))))))));
+}
+ReactDOM.createRoot(document.getElementById("root")).render(/*#__PURE__*/React.createElement(App, null));
+</script>
+
+<script>
+  // 隱藏載入畫面
+  window.addEventListener('load', function() {
+    setTimeout(function() {
+      var el = document.getElementById('loading');
+      if (el) { el.classList.add('hidden'); setTimeout(function(){ el.remove(); }, 300); }
+    }, 100);
+  });
+  // 註冊 Service Worker（僅在 https 或 localhost 下生效）
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', function() {
+      navigator.serviceWorker.register('sw.js').catch(function(e){
+        console.warn('SW 註冊失敗:', e);
+      });
+    });
+  }
+</script>
+</body>
+</html>
