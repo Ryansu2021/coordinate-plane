@@ -1384,9 +1384,13 @@ function App() {
   }, "\uD83E\uDDE9 \u731C\u5750\u6A19\u6A21\u5F0F"), /*#__PURE__*/React.createElement("button", {
     onClick: () => setMode("eq"),
     style: modeBtn(mode === "eq", "#1f1f1f")
-  }, "\u265F \u65B9\u7A0B\u5F0F\u68CB\u76E4")), mode === "eq" ? /*#__PURE__*/React.createElement(EqBoard, {
+  }, "\u265F \u65B9\u7A0B\u5F0F\u68CB\u76E4")), /*#__PURE__*/React.createElement("div", {
+    style: {
+      display: mode === "eq" ? "block" : "none"
+    }
+  }, /*#__PURE__*/React.createElement(EqBoard, {
     initEq: initEq
-  }) : /*#__PURE__*/React.createElement("div", {
+  })), mode !== "eq" && /*#__PURE__*/React.createElement("div", {
     style: {
       display: "flex",
       gap: 20,
