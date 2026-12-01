@@ -597,39 +597,52 @@ const ROUNDS = [{
   items: [{ show: "2x + 3 = 0", v: "x", k: -1.5 }, { show: "2y \u2212 1 = 3", v: "y", k: 2 }],
   phases: ["convert", "done"]
 }];
+const SAVE_KEY = "cp-eqboard-progress-v1";
+function loadSaved() {
+  try {
+    const t = localStorage.getItem(SAVE_KEY);
+    return t ? JSON.parse(t) : null;
+  } catch (e) {
+    return null;
+  }
+}
 function EqBoard({ initEq }) {
-  const [ri, setRi] = useState(initEq ? 5 : 0);
-  const [custom, setCustom] = useState(initEq ? { a: initEq[0], b: initEq[1], c: initEq[2] } : { a: 1, b: -1, c: 2 });
-  const [cIn, setCIn] = useState(initEq ? { a: String(initEq[0]), b: String(initEq[1]), c: String(initEq[2]) } : { a: "1", b: "-1", c: "2" });
+  const sv = useRef(initEq ? null : loadSaved()).current || {};
+  const g = (k, d) => sv[k] !== void 0 ? sv[k] : d;
+  const skipReset = useRef(Object.keys(sv).length > 0);
+  const [ri, setRi] = useState(initEq ? 5 : g("ri", 0));
+  const [custom, setCustom] = useState(initEq ? { a: initEq[0], b: initEq[1], c: initEq[2] } : g("custom", { a: 1, b: -1, c: 2 }));
+  const [cIn, setCIn] = useState(initEq ? { a: String(initEq[0]), b: String(initEq[1]), c: String(initEq[2]) } : g("cIn", { a: "1", b: "-1", c: "2" }));
   const [customMsg, setCustomMsg] = useState("");
-  const [customDeck, setCustomDeck] = useState(null);
+  const [customDeck, setCustomDeck] = useState(g("customDeck", null));
   const R = React.useMemo(() => {
     if (ri < 5) return ROUNDS[ri];
     const { a, b, c } = custom;
     return { key: "custom", title: "\u81EA\u8A02\u3000" + fmtEq(a, b, c), kind: "line", a, b, c, deck: customDeck || [], phases: ["cards", "shape", "intercept", "done"] };
   }, [ri, custom, customDeck]);
-  const [pi, setPi] = useState(0);
+  const [pi, setPi] = useState(g("pi", 0));
   const phase = R.phases[pi];
-  const [stones, setStones] = useState([]);
-  const [ci, setCi] = useState(0);
-  const [step, setStep] = useState("calc");
-  const [calc, setCalc] = useState("");
+  const [stones, setStones] = useState(g("stones", []));
+  const [ci, setCi] = useState(g("ci", 0));
+  const [step, setStep] = useState(g("step", "calc"));
+  const [calc, setCalc] = useState(g("calc", ""));
   const [msg, setMsg] = useState(null);
-  const [half, setHalf] = useState(false);
-  const [lineOn, setLineOn] = useState(false);
-  const [ext, setExt] = useState([]);
+  const [half, setHalf] = useState(g("half", false));
+  const [lineOn, setLineOn] = useState(g("lineOn", false));
+  const [ext, setExt] = useState(g("ext", []));
   const [pendExt, setPendExt] = useState(null);
-  const [removed, setRemoved] = useState([]);
-  const [minAns, setMinAns] = useState("");
-  const [minOk, setMinOk] = useState(false);
-  const [icpt, setIcpt] = useState({ y0: "", x0: "", okY: false, okX: false });
-  const [icPts, setIcPts] = useState([]);
-  const [trap, setTrap] = useState({ guess: null, val: "", done: false });
-  const [nameOk, setNameOk] = useState(false);
-  const [ver, setVer] = useState({ v1: "", v2: "", ok: false });
-  const [conv, setConv] = useState({ i: 0, val: "", ok: [] });
-  const [shapeOk, setShapeOk] = useState(false);
-  const [extFinish, setExtFinish] = useState(false);
+  const [removed, setRemoved] = useState(g("removed", []));
+  const [minAns, setMinAns] = useState(g("minAns", ""));
+  const [minOk, setMinOk] = useState(g("minOk", false));
+  const [icpt, setIcpt] = useState(g("icpt", { y0: "", x0: "", okY: false, okX: false }));
+  const [icPts, setIcPts] = useState(g("icPts", []));
+  const [trap, setTrap] = useState(g("trap", { guess: null, val: "", done: false }));
+  const [nameOk, setNameOk] = useState(g("nameOk", false));
+  const [ver, setVer] = useState(g("ver", { v1: "", v2: "", ok: false }));
+  const [conv, setConv] = useState(g("conv", { i: 0, val: "", ok: [] }));
+  const [shapeOk, setShapeOk] = useState(g("shapeOk", false));
+  const [extFinish, setExtFinish] = useState(g("extFinish", false));
+  const [doneSet, setDoneSet] = useState(g("doneSet", []));
   const svgRef = useRef(null);
   const reset = useCallback(() => {
     setPi(0);
@@ -655,6 +668,10 @@ function EqBoard({ initEq }) {
     setExtFinish(false);
   }, [R]);
   React.useEffect(() => {
+    if (skipReset.current) {
+      skipReset.current = false;
+      return;
+    }
     reset();
   }, [ri, customDeck]);
   React.useEffect(() => {
@@ -757,7 +774,7 @@ function EqBoard({ initEq }) {
     return `${m}${v}\uFF08${v} = ${fmtNum(val)}\uFF09`;
   }
   const blacks = stones.filter((s) => s.sol);
-  const blacksLeft = blacks.filter((s) => !removed.includes(s));
+  const blacksLeft = blacks.filter((s) => !removed.some((r) => near(r.x, s.x) && near(r.y, s.y)));
   const seg = (a, b, c) => {
     const pts = [];
     if (b !== 0) {
@@ -845,6 +862,26 @@ function EqBoard({ initEq }) {
     if (!halfOK(R.c / R.b)) add.push([0, R.c / R.b]);
     if (!halfOK(R.c / R.a)) add.push([R.c / R.a, 0]);
     if (add.length) setIcPts((p) => [...p, ...add.filter((q) => !p.some((r) => near(r[0], q[0]) && near(r[1], q[1])))]);
+  };
+  React.useEffect(() => {
+    if (phase === "done" && !doneSet.includes(ri)) setDoneSet([...doneSet, ri]);
+  }, [phase, ri]);
+  React.useEffect(() => {
+    try {
+      localStorage.setItem(SAVE_KEY, JSON.stringify({ ri, custom, cIn, customDeck, pi, stones, ci, step, calc, half, lineOn, ext, removed, minAns, minOk, icpt, icPts, trap, nameOk, ver, conv, shapeOk, extFinish, doneSet }));
+    } catch (e) {
+    }
+  }, [ri, custom, cIn, customDeck, pi, stones, ci, step, calc, half, lineOn, ext, removed, minAns, minOk, icpt, icPts, trap, nameOk, ver, conv, shapeOk, extFinish, doneSet]);
+  const clearAll = () => {
+    if (!window.confirm("\u8981\u6E05\u9664\u9019\u53F0\u88DD\u7F6E\u4E0A\u7684\u65B9\u7A0B\u5F0F\u68CB\u76E4\u9032\u5EA6\uFF0C\u5F9E\u7B2C 1 \u95DC\u91CD\u65B0\u958B\u59CB\u55CE\uFF1F")) return;
+    try {
+      localStorage.removeItem(SAVE_KEY);
+    } catch (e) {
+    }
+    setDoneSet([]);
+    setCustomDeck(null);
+    if (ri === 0) reset();
+    else setRi(0);
   };
   let task = null;
   if (phase === "trap") {
@@ -998,8 +1035,9 @@ function EqBoard({ initEq }) {
       onClick: () => setRi(i === 5 ? customDeck ? 5 : ri : i) || i === 5 && !customDeck && setCustomMsg("\u8ACB\u5728\u4E0B\u65B9\u8F38\u5165\u65B9\u7A0B\u5F0F"),
       style: { padding: "7px 11px", borderRadius: 8, fontSize: 14, fontWeight: 700, cursor: "pointer", border: ri === i ? `2px solid ${K.accent}` : `1px solid ${K.grid}`, background: ri === i ? K.accentLight : "transparent", color: ri === i ? K.accent : K.dim }
     },
+    doneSet.includes(i) ? "\u2713 " : "",
     t
-  )))), /* @__PURE__ */ React.createElement("div", { style: box }, /* @__PURE__ */ React.createElement("h3", { style: { margin: "0 0 8px", fontSize: 17, color: K.accent } }, R.title), task), /* @__PURE__ */ React.createElement("details", { style: { ...box, padding: 14 } }, /* @__PURE__ */ React.createElement("summary", { style: { cursor: "pointer", fontWeight: 700, color: K.blue, fontSize: 15 } }, "\u2699 \u81EA\u8A02\u65B9\u7A0B\u5F0F ax + by = c"), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 6, alignItems: "center", marginTop: 10, flexWrap: "wrap", fontSize: 17, fontFamily: "'JetBrains Mono',monospace" } }, /* @__PURE__ */ React.createElement("input", { style: { ...inp, width: 54, fontSize: 17 }, value: cIn.a, onChange: (e) => setCIn({ ...cIn, a: e.target.value }) }), "x +", /* @__PURE__ */ React.createElement("input", { style: { ...inp, width: 54, fontSize: 17 }, value: cIn.b, onChange: (e) => setCIn({ ...cIn, b: e.target.value }) }), "y =", /* @__PURE__ */ React.createElement("input", { style: { ...inp, width: 54, fontSize: 17 }, value: cIn.c, onChange: (e) => setCIn({ ...cIn, c: e.target.value }) }), /* @__PURE__ */ React.createElement("button", { style: bigBtn(K.blue), onClick: () => startCustom(parseAns(cIn.a), parseAns(cIn.b), parseAns(cIn.c)) }, "\u958B\u59CB")), customMsg && /* @__PURE__ */ React.createElement("div", { style: { marginTop: 8, color: K.err, fontSize: 14 } }, customMsg))));
+  ))), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 8, fontSize: 13, color: K.dim } }, /* @__PURE__ */ React.createElement("span", null, "\u9032\u5EA6\u6703\u81EA\u52D5\u5B58\u5728\u9019\u53F0\u88DD\u7F6E"), /* @__PURE__ */ React.createElement("button", { onClick: clearAll, style: { background: "none", border: "none", color: K.dim, textDecoration: "underline", cursor: "pointer", fontSize: 13 } }, "\u6E05\u9664\u9032\u5EA6\uFF0C\u91CD\u65B0\u958B\u59CB"))), /* @__PURE__ */ React.createElement("div", { style: box }, /* @__PURE__ */ React.createElement("h3", { style: { margin: "0 0 8px", fontSize: 17, color: K.accent } }, R.title), task), /* @__PURE__ */ React.createElement("details", { style: { ...box, padding: 14 } }, /* @__PURE__ */ React.createElement("summary", { style: { cursor: "pointer", fontWeight: 700, color: K.blue, fontSize: 15 } }, "\u2699 \u81EA\u8A02\u65B9\u7A0B\u5F0F ax + by = c"), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 6, alignItems: "center", marginTop: 10, flexWrap: "wrap", fontSize: 17, fontFamily: "'JetBrains Mono',monospace" } }, /* @__PURE__ */ React.createElement("input", { style: { ...inp, width: 54, fontSize: 17 }, value: cIn.a, onChange: (e) => setCIn({ ...cIn, a: e.target.value }) }), "x +", /* @__PURE__ */ React.createElement("input", { style: { ...inp, width: 54, fontSize: 17 }, value: cIn.b, onChange: (e) => setCIn({ ...cIn, b: e.target.value }) }), "y =", /* @__PURE__ */ React.createElement("input", { style: { ...inp, width: 54, fontSize: 17 }, value: cIn.c, onChange: (e) => setCIn({ ...cIn, c: e.target.value }) }), /* @__PURE__ */ React.createElement("button", { style: bigBtn(K.blue), onClick: () => startCustom(parseAns(cIn.a), parseAns(cIn.b), parseAns(cIn.c)) }, "\u958B\u59CB")), customMsg && /* @__PURE__ */ React.createElement("div", { style: { marginTop: 8, color: K.err, fontSize: 14 } }, customMsg))));
 }
 
 function FlowBar({ mode, setMode }) {
@@ -1016,7 +1054,13 @@ function App() {
   const _qs = new URLSearchParams(location.search);
   const _eqParam = (_qs.get("eq") || "").split(",").map(Number);
   const initEq = _eqParam.length === 3 && _eqParam.every(Number.isInteger) ? _eqParam : null;
-  const [mode, setMode] = useState(_qs.get("mode") === "eq" || initEq ? "eq" : "plot");
+  const [mode, setMode] = useState(() => {
+    if (_qs.get("mode") === "eq" || initEq) return "eq";
+    try { return localStorage.getItem("cp-mode") === "eq" ? "eq" : "plot"; } catch (e) { return "plot"; }
+  });
+  React.useEffect(() => {
+    try { localStorage.setItem("cp-mode", mode); } catch (e) {}
+  }, [mode]);
   const [difficulty, setDifficulty] = useState("all");
   const [numPoints, setNumPoints] = useState(3);
   const [customNum, setCustomNum] = useState("");

@@ -1,6 +1,6 @@
 // Service Worker for 坐標平面互動練習
 // 版本更新時修改 CACHE_VERSION 即可觸發快取更新
-const CACHE_VERSION = 'coord-plane-v1.1.1';
+const CACHE_VERSION = 'coord-plane-v1.2.0';
 const CACHE_NAME = CACHE_VERSION;
 
 // 需要預先快取的資源
