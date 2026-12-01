@@ -487,8 +487,536 @@ function CoordGrid({
     fontFamily: "'JetBrains Mono',monospace"
   }, "O"), nums, mode === "plot" && renderPlaced(placed.map, results, placed.correct), mode === "quiz" && renderQuiz(quizDots, results));
 }
+const EB = 8;
+const EC = 30;
+const EP = 34;
+const EFULL = EB * 2 * EC + EP * 2;
+const LEQ_URL = "https://ryansu2021.github.io/LinearEquationsApp/";
+const ebX = (v) => EP + (v + EB) * EC;
+const ebY = (v) => EP + (EB - v) * EC;
+const near = (a, b) => Math.abs(a - b) < 1e-9;
+const fmtNum = (v) => {
+  if (Number.isInteger(v)) return v < 0 ? "\u2212" + Math.abs(v) : String(v);
+  const n2 = Math.round(v * 2);
+  if (near(v * 2, n2)) return (v < 0 ? "\u2212" : "") + Math.abs(n2) + "/2";
+  return String(+v.toFixed(2)).replace("-", "\u2212");
+};
+const fmtPt = (x, y) => `(${fmtNum(x)}, ${fmtNum(y)})`;
+function fmtEq(a, b, c) {
+  const t = (k, v, first) => {
+    if (k === 0) return "";
+    const sign = k < 0 ? first ? "\u2212" : " \u2212 " : first ? "" : " + ";
+    const m = Math.abs(k) === 1 ? "" : Math.abs(k);
+    return sign + m + v;
+  };
+  let s = t(a, "x", true);
+  s += t(b, "y", s === "");
+  return s + " = " + fmtNum(c);
+}
+function parseAns(s) {
+  if (s === void 0 || s === null) return NaN;
+  s = String(s).trim().replace(/[−–]/g, "-").replace(/\s/g, "");
+  if (s === "") return NaN;
+  if (/^-?\d+(\.\d+)?\/-?\d+(\.\d+)?$/.test(s)) {
+    const [n, d] = s.split("/").map(Number);
+    return d === 0 ? NaN : n / d;
+  }
+  if (/^-?\d*\.?\d+$/.test(s)) return Number(s);
+  return NaN;
+}
+function partnerFor(a, b, c) {
+  const cands = [[1, -1, 0], [1, -1, 1], [1, -1, 3], [2, 1, 5], [1, 1, 2], [3, -1, 1], [1, -2, 0], [2, -1, 1], [1, 1, 0]];
+  for (const [p, q, r] of cands) {
+    const det = a * q - p * b;
+    if (det === 0) continue;
+    const x = (c * q - r * b) / det, y = (a * r - p * c) / det;
+    if (Number.isInteger(x) && Number.isInteger(y) && Math.abs(x) <= 4 && Math.abs(y) <= 4) return [p, q, r];
+  }
+  return [1, -1, 0];
+}
+function shuffle(arr) {
+  const a = [...arr];
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+function makeDeck(a, b, c) {
+  const sols = [], non = [];
+  for (let x = -EB; x <= EB; x++) for (let y = -EB; y <= EB; y++) {
+    if (a * x + b * y === c) sols.push([x, y]);
+    else non.push([x, y]);
+  }
+  const pickS = shuffle(sols).slice(0, 6);
+  const close = shuffle(non.filter(([x, y]) => Math.abs(a * x + b * y - c) <= Math.max(3, Math.abs(a) + Math.abs(b)))).slice(0, 4);
+  return { deck: shuffle([...pickS, ...close]), solCount: sols.length };
+}
+const ROUNDS = [{
+  key: "r1",
+  title: "\u7B2C 1 \u95DC\u3000x + 2y = 6 \u7684\u89E3\u5728\u54EA\u88E1\uFF1F",
+  kind: "line",
+  a: 1,
+  b: 2,
+  c: 6,
+  deck: [[0, 3], [2, -2], [4, 1], [8, -1], [-2, -4], [2, 2], [3, 3], [6, 0], [1, 2], [-2, 4]],
+  extend: [-8, 7],
+  phases: ["cards", "shape", "extend", "remove", "intercept", "done"]
+}, {
+  key: "r2",
+  title: "\u7B2C 2 \u95DC\u30002x + 3y = 6",
+  kind: "line",
+  a: 2,
+  b: 3,
+  c: 6,
+  trap: [2, 3],
+  deck: [[0, 2], [2, 3], [3, 0], [1, 1], [-3, 4], [6, -2], [-3, -4], [-6, 6]],
+  phases: ["trap", "cards", "shape", "intercept", "done"]
+}, {
+  key: "r3",
+  title: "\u7B2C 3 \u95DC\u3000\u6392\u4E00\u6392\u9019\u4E9B\u9EDE",
+  kind: "hv",
+  dir: "h",
+  k: 3,
+  pts: [[-1, 3], [4, 3], [-6, 3], [2, 3], [0, 3], [-3, 3]],
+  options: [{ t: "y = 3", ok: true }, { t: "x = 3", msg: "x = 3 \u7684\u9EDE\uFF0Cx \u5750\u6A19\u90FD\u662F 3\u3002\u770B\u770B\u4F60\u64FA\u7684\u9EDE\uFF0C\u662F\u54EA\u4E00\u500B\u5750\u6A19\u90FD\u4E00\u6A23\uFF1F" }, { t: "(0, 3)", msg: "(0, 3) \u53EA\u662F\u5176\u4E2D\u4E00\u500B\u9EDE\uFF0C\u6211\u5011\u8981\u66FF\u300C\u6574\u689D\u7DDA\u300D\u53D6\u540D\u5B57\u3002" }, { t: "y = 3x", msg: "y = 3x \u4EE3 x = 4 \u6703\u5F97\u5230 y = 12\u3002\u4F60\u64FA\u7684 (4, 3) \u7B26\u5408\u55CE\uFF1F" }],
+  phases: ["place", "name", "verify", "done"]
+}, {
+  key: "r4",
+  title: "\u7B2C 4 \u95DC\u3000\u518D\u6392\u4E00\u6392",
+  kind: "hv",
+  dir: "v",
+  k: -4,
+  pts: [[-4, 2], [-4, -5], [-4, 6], [-4, 0], [-4, -2], [-4, 4]],
+  options: [{ t: "y = \u22124", msg: "y = \u22124 \u7684\u9EDE\uFF0Cy \u5750\u6A19\u90FD\u662F \u22124\u3002\u4F60\u64FA\u7684\u9EDE\u662F\u54EA\u4E00\u500B\u5750\u6A19\u90FD\u4E00\u6A23\uFF1F" }, { t: "x = \u22124", ok: true }, { t: "(\u22124, 0)", msg: "(\u22124, 0) \u53EA\u662F\u5176\u4E2D\u4E00\u500B\u9EDE\uFF0C\u6211\u5011\u8981\u66FF\u300C\u6574\u689D\u7DDA\u300D\u53D6\u540D\u5B57\u3002" }, { t: "x + y = \u22124", msg: "\u628A (\u22124, 2) \u4EE3\u9032 x + y\uFF0C\u6703\u7B49\u65BC \u22124 \u55CE\uFF1F" }],
+  phases: ["place", "name", "verify", "done"]
+}, {
+  key: "r5",
+  title: "\u7B2C 5 \u95DC\u3000\u5148\u5316\u7C21\u518D\u756B",
+  kind: "convert",
+  items: [{ show: "2x + 3 = 0", v: "x", k: -1.5 }, { show: "2y \u2212 1 = 3", v: "y", k: 2 }],
+  phases: ["convert", "done"]
+}];
+function EqBoard({ initEq }) {
+  const [ri, setRi] = useState(initEq ? 5 : 0);
+  const [custom, setCustom] = useState(initEq ? { a: initEq[0], b: initEq[1], c: initEq[2] } : { a: 1, b: -1, c: 2 });
+  const [cIn, setCIn] = useState(initEq ? { a: String(initEq[0]), b: String(initEq[1]), c: String(initEq[2]) } : { a: "1", b: "-1", c: "2" });
+  const [customMsg, setCustomMsg] = useState("");
+  const [customDeck, setCustomDeck] = useState(null);
+  const R = React.useMemo(() => {
+    if (ri < 5) return ROUNDS[ri];
+    const { a, b, c } = custom;
+    return { key: "custom", title: "\u81EA\u8A02\u3000" + fmtEq(a, b, c), kind: "line", a, b, c, deck: customDeck || [], phases: ["cards", "shape", "intercept", "done"] };
+  }, [ri, custom, customDeck]);
+  const [pi, setPi] = useState(0);
+  const phase = R.phases[pi];
+  const [stones, setStones] = useState([]);
+  const [ci, setCi] = useState(0);
+  const [step, setStep] = useState("calc");
+  const [calc, setCalc] = useState("");
+  const [msg, setMsg] = useState(null);
+  const [half, setHalf] = useState(false);
+  const [lineOn, setLineOn] = useState(false);
+  const [ext, setExt] = useState([]);
+  const [pendExt, setPendExt] = useState(null);
+  const [removed, setRemoved] = useState([]);
+  const [minAns, setMinAns] = useState("");
+  const [minOk, setMinOk] = useState(false);
+  const [icpt, setIcpt] = useState({ y0: "", x0: "", okY: false, okX: false });
+  const [icPts, setIcPts] = useState([]);
+  const [trap, setTrap] = useState({ guess: null, val: "", done: false });
+  const [nameOk, setNameOk] = useState(false);
+  const [ver, setVer] = useState({ v1: "", v2: "", ok: false });
+  const [conv, setConv] = useState({ i: 0, val: "", ok: [] });
+  const [shapeOk, setShapeOk] = useState(false);
+  const [extFinish, setExtFinish] = useState(false);
+  const svgRef = useRef(null);
+  const reset = useCallback(() => {
+    setPi(0);
+    setStones([]);
+    setCi(0);
+    setStep(R.kind === "hv" ? "place" : "calc");
+    setCalc("");
+    setMsg(null);
+    setHalf(false);
+    setLineOn(false);
+    setExt([]);
+    setPendExt(null);
+    setRemoved([]);
+    setMinAns("");
+    setMinOk(false);
+    setIcpt({ y0: "", x0: "", okY: false, okX: false });
+    setIcPts([]);
+    setTrap({ guess: null, val: "", done: false });
+    setNameOk(false);
+    setVer({ v1: "", v2: "", ok: false });
+    setConv({ i: 0, val: "", ok: [] });
+    setShapeOk(false);
+    setExtFinish(false);
+  }, [R]);
+  React.useEffect(() => {
+    reset();
+  }, [ri, customDeck]);
+  React.useEffect(() => {
+    if (initEq) startCustom(initEq[0], initEq[1], initEq[2]);
+  }, []);
+  const deck = R.kind === "hv" ? R.pts : R.deck || [];
+  const card = deck[ci];
+  const isSol = (x, y) => near(R.a * x + R.b * y, R.c);
+  const onBoard = (e) => {
+    const r = svgRef.current.getBoundingClientRect();
+    const p = e.changedTouches ? e.changedTouches[0] : e;
+    const sx = EFULL / r.width, sy = EFULL / r.height;
+    const rawX = ((p.clientX - r.left) * sx - EP) / EC - EB;
+    const rawY = EB - ((p.clientY - r.top) * sy - EP) / EC;
+    const snap = half ? 0.5 : 1;
+    const x = Math.round(rawX / snap) * snap, y = Math.round(rawY / snap) * snap;
+    if (Math.abs(x) > EB || Math.abs(y) > EB) return;
+    handleTap(x, y);
+  };
+  const placeFeedback = (x, y, tx, ty) => {
+    if (near(x, ty) && near(y, tx) && !near(tx, ty)) return `\u4F60\u9EDE\u5230\u7684\u662F ${fmtPt(x, y)}\u3002x \u548C y \u662F\u4E0D\u662F\u653E\u53CD\u4E86\uFF1F\u5148\u6A6B\u8457\u8D70 x\uFF0C\u518D\u76F4\u8457\u8D70 y\u3002`;
+    if (!near(tx, 0) && !near(ty, 0) && (near(x, tx) && near(y, 0) || near(x, 0) && near(y, ty))) return `\u4F60\u9EDE\u5230 ${fmtPt(x, y)}\uFF0C\u53EA\u7167\u9867\u5230\u5176\u4E2D\u4E00\u500B\u5750\u6A19\u3002${fmtPt(tx, ty)} \u662F\u300C\u4E00\u500B\u9EDE\u300D\uFF1A\u8981\u540C\u6642\u5F80\u5DE6\u53F3\u8D70 ${fmtNum(tx)}\u3001\u5F80\u4E0A\u4E0B\u8D70 ${fmtNum(ty)}\u3002`;
+    if (!near(x, tx)) return `\u5F9E\u539F\u9EDE\u51FA\u767C\uFF0Cx \u662F ${fmtNum(tx)}\uFF1A\u8981\u5F80${tx >= 0 ? "\u53F3" : "\u5DE6"}\u6578 ${fmtNum(Math.abs(tx))} \u683C\uFF0C\u518D\u6578\u4E00\u6B21\u770B\u770B\u3002`;
+    return `x \u7684\u4F4D\u7F6E\u5C0D\u4E86\u3002y \u662F ${fmtNum(ty)}\uFF1A\u8981\u5F80${ty >= 0 ? "\u4E0A" : "\u4E0B"}\u6578 ${fmtNum(Math.abs(ty))} \u683C\u3002`;
+  };
+  const handleTap = (x, y) => {
+    if (phase === "cards" && step === "place" || phase === "place" && step !== "over") {
+      const [tx, ty] = card;
+      if (near(x, tx) && near(y, ty)) {
+        const sol = R.kind === "hv" ? true : isSol(tx, ty);
+        const ns = [...stones, { x: tx, y: ty, sol }];
+        setStones(ns);
+        setMsg({ ok: true, t: R.kind === "hv" ? `\u653E\u597D\u4E86 ${fmtPt(tx, ty)}\u3002` : sol ? `${fmtPt(tx, ty)} \u662F\u89E3 \u2192 \u653E\u9ED1\u5B50 \u25CF` : `${fmtPt(tx, ty)} \u4E0D\u662F\u89E3 \u2192 \u653E\u767D\u5B50 \u25CB` });
+        if (ci + 1 < deck.length) {
+          setCi(ci + 1);
+          setStep(R.kind === "hv" ? "place" : "calc");
+          setCalc("");
+        } else {
+          setStep("over");
+        }
+      } else setMsg({ ok: false, t: placeFeedback(x, y, tx, ty) });
+      return;
+    }
+    if (phase === "extend" && !pendExt) {
+      if (stones.some((s) => near(s.x, x) && near(s.y, y)) || ext.some((s) => near(s.x, x) && near(s.y, y))) {
+        setMsg({ ok: false, t: "\u9019\u500B\u4F4D\u7F6E\u5DF2\u7D93\u6709\u68CB\u5B50\u4E86\uFF0C\u627E\u4E00\u500B\u9084\u6C92\u653E\u68CB\u5B50\u7684\u9EDE\u3002" });
+        return;
+      }
+      setPendExt({ x, y, val: "" });
+      setMsg(null);
+      return;
+    }
+    if (phase === "remove") {
+      const idx = blacks.findIndex((s) => near(s.x, x) && near(s.y, y));
+      if (idx < 0) {
+        setMsg({ ok: false, t: "\u8ACB\u9EDE\u9ED1\u5B50\u628A\u5B83\u62FF\u6389\u3002" });
+        return;
+      }
+      if (blacksLeft.length <= 1) {
+        setMsg({ ok: false, t: "\u53EA\u5269\u4E00\u9846\u4E86\uFF0C\u4E0D\u80FD\u518D\u62FF\u3002" });
+        return;
+      }
+      setRemoved([...removed, blacks[idx]]);
+      setMsg(null);
+      return;
+    }
+    if (phase === "intercept" && icpt.okX && icpt.okY) {
+      const targets = [[0, R.c / R.b], [R.c / R.a, 0]];
+      const hit = targets.find(([tx, ty]) => near(x, tx) && near(y, ty));
+      if (hit) {
+        if (!icPts.some((p) => near(p[0], hit[0]) && near(p[1], hit[1]))) setIcPts([...icPts, hit]);
+        setMsg(null);
+      } else setMsg({ ok: false, t: `\u4F60\u9EDE\u7684\u662F ${fmtPt(x, y)}\u3002\u525B\u525B\u7B97\u51FA\u7684\u5169\u500B\u9EDE\u5728 x \u8EF8\u3001y \u8EF8\u4E0A\uFF0C\u518D\u627E\u627E\u770B\u3002` });
+    }
+  };
+  const checkCalc = () => {
+    const v = parseAns(calc);
+    const [x, y] = card;
+    if (isNaN(v)) {
+      setMsg({ ok: false, t: "\u8ACB\u5148\u586B\u5165\u4F60\u7B97\u51FA\u7684\u6578\u5B57\u3002" });
+      return;
+    }
+    if (near(v, R.a * x + R.b * y)) {
+      setMsg({ ok: true, t: `\u7B97\u5C0D\u4E86\uFF1A\u7B49\u65BC ${fmtNum(v)}\u3002` });
+      setStep("judge");
+    } else setMsg({ ok: false, t: `\u518D\u7B97\u4E00\u6B21\u3002\u5148\u5206\u5225\u7B97\u51FA ${termText(R.a, "x", x)} \u548C ${termText(R.b, "y", y)}\uFF0C\u518D\u76F8\u52A0\uFF1B\u6CE8\u610F\u8CA0\u865F\u3002` });
+  };
+  const judge = (yes) => {
+    const [x, y] = card;
+    const v = R.a * x + R.b * y;
+    const truth = near(v, R.c);
+    if (yes === truth) {
+      setMsg({ ok: true, t: truth ? `\u7B49\u865F\u5169\u908A\u90FD\u662F ${fmtNum(R.c)}\uFF0C\u662F\u89E3\u3002\u73FE\u5728\u628A ${fmtPt(x, y)} \u653E\u4E0A\u68CB\u76E4\u3002` : `\u5DE6\u908A ${fmtNum(v)}\uFF0C\u53F3\u908A ${fmtNum(R.c)}\uFF0C\u4E0D\u76F8\u7B49\uFF0C\u4E0D\u662F\u89E3\u3002\u9084\u662F\u628A ${fmtPt(x, y)} \u653E\u4E0A\u68CB\u76E4\uFF08\u6703\u8B8A\u767D\u5B50\uFF09\u3002` });
+      setStep("place");
+    } else setMsg({ ok: false, t: `\u4F60\u7B97\u51FA\u5DE6\u908A\u662F ${fmtNum(v)}\uFF0C\u65B9\u7A0B\u5F0F\u53F3\u908A\u662F ${fmtNum(R.c)}\u3002\u5169\u908A\u76F8\u7B49\u55CE\uFF1F` });
+  };
+  function termText(k, v, val) {
+    if (k === 0) return "";
+    const m = Math.abs(k) === 1 ? k < 0 ? "\u2212" : "" : fmtNum(k);
+    return `${m}${v}\uFF08${v} = ${fmtNum(val)}\uFF09`;
+  }
+  const blacks = stones.filter((s) => s.sol);
+  const blacksLeft = blacks.filter((s) => !removed.includes(s));
+  const seg = (a, b, c) => {
+    const pts = [];
+    if (b !== 0) {
+      for (const x of [-EB, EB]) {
+        const y = (c - a * x) / b;
+        if (Math.abs(y) <= EB + 1e-9) pts.push([x, y]);
+      }
+    }
+    if (a !== 0) {
+      for (const y of [-EB, EB]) {
+        const x = (c - b * y) / a;
+        if (Math.abs(x) <= EB + 1e-9) pts.push([x, y]);
+      }
+    }
+    const u = [];
+    pts.forEach((p) => {
+      if (!u.some((q) => near(q[0], p[0]) && near(q[1], p[1]))) u.push(p);
+    });
+    return u.length >= 2 ? [u[0], u[1]] : null;
+  };
+  const lineThrough = (p, q) => {
+    const a = q[1] - p[1], b = p[0] - q[0];
+    return seg(a, b, a * p[0] + b * p[1]);
+  };
+  const grid = [];
+  for (let i = -EB; i <= EB; i++) {
+    const isA = i === 0;
+    grid.push(/* @__PURE__ */ React.createElement("line", { key: "v" + i, x1: ebX(i), y1: EP, x2: ebX(i), y2: EFULL - EP, stroke: isA ? K.axis : "#c9b48a", strokeWidth: isA ? 2.4 : 1 }));
+    grid.push(/* @__PURE__ */ React.createElement("line", { key: "h" + i, x1: EP, y1: ebY(i), x2: EFULL - EP, y2: ebY(i), stroke: isA ? K.axis : "#c9b48a", strokeWidth: isA ? 2.4 : 1 }));
+    if (half && i < EB) {
+      grid.push(/* @__PURE__ */ React.createElement("line", { key: "vh" + i, x1: ebX(i + 0.5), y1: EP, x2: ebX(i + 0.5), y2: EFULL - EP, stroke: "#d9c9a3", strokeWidth: 0.6, strokeDasharray: "3 3" }));
+      grid.push(/* @__PURE__ */ React.createElement("line", { key: "hh" + i, x1: EP, y1: ebY(i + 0.5), x2: EFULL - EP, y2: ebY(i + 0.5), stroke: "#d9c9a3", strokeWidth: 0.6, strokeDasharray: "3 3" }));
+    }
+    if (i !== 0 && i % 2 === 0) {
+      grid.push(/* @__PURE__ */ React.createElement("text", { key: "nx" + i, x: ebX(i), y: ebY(0) + 17, textAnchor: "middle", fontSize: "12", fill: K.text, fontFamily: "'JetBrains Mono',monospace" }, i));
+      grid.push(/* @__PURE__ */ React.createElement("text", { key: "ny" + i, x: ebX(0) - 7, y: ebY(i) + 4, textAnchor: "end", fontSize: "12", fill: K.text, fontFamily: "'JetBrains Mono',monospace" }, i));
+    }
+  }
+  const stoneEl = (s, key, extra = {}) => /* @__PURE__ */ React.createElement("g", { key }, /* @__PURE__ */ React.createElement("circle", { cx: ebX(s.x), cy: ebY(s.y), r: 11, fill: s.sol ? "#1f1f1f" : "#ffffff", stroke: "#1f1f1f", strokeWidth: 2, opacity: extra.op || 1 }), extra.ring && /* @__PURE__ */ React.createElement("circle", { cx: ebX(s.x), cy: ebY(s.y), r: 16, fill: "none", stroke: K.ok, strokeWidth: 2.5, strokeDasharray: "4 3" }));
+  let lineEl = null;
+  if (R.kind === "line" && lineOn) {
+    let sg = null;
+    if (phase === "remove") {
+      if (blacksLeft.length >= 2) sg = lineThrough([blacksLeft[0].x, blacksLeft[0].y], [blacksLeft[1].x, blacksLeft[1].y]);
+    } else if (phase === "intercept") {
+      if (icPts.length === 2) sg = seg(R.a, R.b, R.c);
+    } else sg = seg(R.a, R.b, R.c);
+    if (sg) lineEl = /* @__PURE__ */ React.createElement("line", { x1: ebX(sg[0][0]), y1: ebY(sg[0][1]), x2: ebX(sg[1][0]), y2: ebY(sg[1][1]), stroke: K.accent, strokeWidth: 4, strokeLinecap: "round", opacity: 0.75 });
+  }
+  let fanEl = null;
+  if (phase === "remove" && blacksLeft.length === 1) {
+    const p = blacksLeft[0];
+    fanEl = [0, 1, 2, 3, 4].map((k) => {
+      const ang = (k * 36 + 10) * Math.PI / 180;
+      const sg = lineThrough([p.x, p.y], [p.x + Math.cos(ang), p.y + Math.sin(ang)]);
+      return sg && /* @__PURE__ */ React.createElement("line", { key: "f" + k, x1: ebX(sg[0][0]), y1: ebY(sg[0][1]), x2: ebX(sg[1][0]), y2: ebY(sg[1][1]), stroke: K.blue, strokeWidth: 2, strokeDasharray: "6 5", opacity: 0.55 });
+    });
+  }
+  let hvLine = null;
+  if (R.kind === "hv" && ver.ok) {
+    hvLine = R.dir === "h" ? /* @__PURE__ */ React.createElement("line", { x1: EP, y1: ebY(R.k), x2: EFULL - EP, y2: ebY(R.k), stroke: K.accent, strokeWidth: 4, opacity: 0.75 }) : /* @__PURE__ */ React.createElement("line", { x1: ebX(R.k), y1: EP, x2: ebX(R.k), y2: EFULL - EP, stroke: K.accent, strokeWidth: 4, opacity: 0.75 });
+  }
+  let convLines = null;
+  if (R.kind === "convert") {
+    convLines = conv.ok.map((k, i) => {
+      const it = R.items[i];
+      return it.v === "x" ? /* @__PURE__ */ React.createElement("line", { key: "c" + i, x1: ebX(it.k), y1: EP, x2: ebX(it.k), y2: EFULL - EP, stroke: i ? K.blue : K.accent, strokeWidth: 4, opacity: 0.75 }) : /* @__PURE__ */ React.createElement("line", { key: "c" + i, x1: EP, y1: ebY(it.k), x2: EFULL - EP, y2: ebY(it.k), stroke: i ? K.blue : K.accent, strokeWidth: 4, opacity: 0.75 });
+    });
+  }
+  const shownStones = phase === "remove" ? blacksLeft : stones;
+  const trapMark = R.trap && trap.done ? /* @__PURE__ */ React.createElement("g", null, /* @__PURE__ */ React.createElement("line", { x1: ebX(R.trap[0]) - 9, y1: ebY(R.trap[1]) - 9, x2: ebX(R.trap[0]) + 9, y2: ebY(R.trap[1]) + 9, stroke: K.err, strokeWidth: 3 }), /* @__PURE__ */ React.createElement("line", { x1: ebX(R.trap[0]) - 9, y1: ebY(R.trap[1]) + 9, x2: ebX(R.trap[0]) + 9, y2: ebY(R.trap[1]) - 9, stroke: K.err, strokeWidth: 3 }), /* @__PURE__ */ React.createElement("text", { x: ebX(R.trap[0]) + 12, y: ebY(R.trap[1]) - 10, fontSize: "13", fill: K.err, fontWeight: "700" }, fmtPt(R.trap[0], R.trap[1]), " \u4E0D\u5728\u7DDA\u4E0A")) : null;
+  const box = { background: K.card, borderRadius: 16, padding: 18, boxShadow: `0 2px 16px ${K.shadow}`, border: `1px solid ${K.grid}` };
+  const bigBtn = (bg, fg = "#fff") => ({ padding: "11px 18px", borderRadius: 10, fontSize: 16, fontWeight: 700, cursor: "pointer", border: bg === "transparent" ? `2px solid ${K.grid}` : "none", background: bg, color: fg, fontFamily: "'Noto Sans TC',sans-serif", minHeight: 46 });
+  const inp = { width: 90, padding: "8px 6px", border: `2px solid ${K.grid}`, borderRadius: 10, fontSize: 20, fontWeight: 700, textAlign: "center", fontFamily: "'JetBrains Mono',monospace", color: K.text };
+  const fb = (m) => m && /* @__PURE__ */ React.createElement("div", { role: "status", style: { marginTop: 12, padding: "10px 12px", borderRadius: 10, fontSize: 15, lineHeight: 1.6, fontWeight: 600, background: m.ok ? K.okLight : K.errLight, color: m.ok ? "#1c6e40" : "#a12b2b", border: `1px solid ${m.ok ? K.ok : K.err}55` } }, m.ok ? "\u2714 " : "\u270E ", m.t);
+  const nextPhase = () => {
+    setPi(pi + 1);
+    setMsg(null);
+  };
+  const eqBig = (t) => /* @__PURE__ */ React.createElement("div", { style: { fontSize: 26, fontWeight: 900, fontFamily: "'JetBrains Mono',monospace", color: K.text, margin: "6px 0 10px" } }, t);
+  const P = ({ children }) => /* @__PURE__ */ React.createElement("p", { style: { fontSize: 16, lineHeight: 1.7, color: K.text, margin: "0 0 10px" } }, children);
+  const halfOK = (v) => near(v * 2, Math.round(v * 2)) && Math.abs(v) <= EB;
+  const autoIc = () => {
+    const add = [];
+    if (!halfOK(R.c / R.b)) add.push([0, R.c / R.b]);
+    if (!halfOK(R.c / R.a)) add.push([R.c / R.a, 0]);
+    if (add.length) setIcPts((p) => [...p, ...add.filter((q) => !p.some((r) => near(r[0], q[0]) && near(r[1], q[1])))]);
+  };
+  let task = null;
+  if (phase === "trap") {
+    const [tx, ty] = R.trap;
+    task = /* @__PURE__ */ React.createElement("div", null, eqBig(fmtEq(R.a, R.b, R.c)), trap.guess === null && /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement(P, null, "\u5148\u731C\u731C\u770B\uFF1A\u9EDE ", /* @__PURE__ */ React.createElement("b", null, fmtPt(tx, ty)), " \u5728 ", fmtEq(R.a, R.b, R.c), " \u7684\u5716\u5F62\u4E0A\u55CE\uFF1F"), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 10 } }, /* @__PURE__ */ React.createElement("button", { style: bigBtn(K.blue), onClick: () => setTrap({ ...trap, guess: true }) }, "\u5728"), /* @__PURE__ */ React.createElement("button", { style: bigBtn(K.accent), onClick: () => setTrap({ ...trap, guess: false }) }, "\u4E0D\u5728"))), trap.guess !== null && !trap.done && /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement(P, null, "\u4F60\u731C\u300C", trap.guess ? "\u5728" : "\u4E0D\u5728", "\u300D\u3002\u7528\u4EE3\u5165\u4F86\u6AA2\u67E5\uFF1Ax = ", fmtNum(tx), "\u3001y = ", fmtNum(ty), " \u4EE3\u5165 ", fmtEq(R.a, R.b, R.c).split(" =")[0], "\uFF0C\u7B97\u51FA\u591A\u5C11\uFF1F"), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 10, alignItems: "center" } }, /* @__PURE__ */ React.createElement("input", { style: inp, inputMode: "text", value: trap.val, onChange: (e) => setTrap({ ...trap, val: e.target.value }) }), /* @__PURE__ */ React.createElement("button", { style: bigBtn(K.blue), onClick: () => {
+      const v = parseAns(trap.val);
+      if (near(v, R.a * tx + R.b * ty)) {
+        setTrap({ ...trap, done: true });
+        setMsg({ ok: true, t: `\u7B97\u51FA ${fmtNum(v)}\uFF0C\u4F46\u53F3\u908A\u662F ${fmtNum(R.c)}\uFF0C\u7B49\u865F\u4E0D\u6210\u7ACB\uFF0C\u6240\u4EE5 ${fmtPt(tx, ty)} \u4E0D\u5728\u5716\u5F62\u4E0A\u3002\u65B9\u7A0B\u5F0F\u88E1\u7684 ${R.a} \u548C ${R.b} \u662F\u300C\u4FC2\u6578\u300D\uFF0C\u4E0D\u662F\u9EDE\u7684\u5750\u6A19\u3002${trap.guess ? "\u4F60\u539F\u672C\u731C\u300C\u5728\u300D\uFF0C\u60F3\u60F3\u770B\uFF0C\u662F\u4EC0\u9EBC\u8B93\u4F60\u9019\u6A23\u731C\uFF1F" : ""}` });
+      } else setMsg({ ok: false, t: "\u518D\u7B97\u4E00\u6B21\uFF1A\u5148\u7B97\u5404\u9805\uFF0C\u518D\u76F8\u52A0\u3002" });
+    } }, "\u6AA2\u67E5")), fb(msg)), trap.done && /* @__PURE__ */ React.createElement(React.Fragment, null, fb(msg), /* @__PURE__ */ React.createElement("div", { style: { marginTop: 12 } }, /* @__PURE__ */ React.createElement("button", { style: bigBtn(K.accent), onClick: nextPhase }, "\u90A3\u771F\u6B63\u7684\u89E3\u5728\u54EA\u88E1\uFF1F\u7FFB\u724C \u2192"))));
+  } else if (phase === "cards") {
+    const [x, y] = card || [0, 0];
+    task = /* @__PURE__ */ React.createElement("div", null, eqBig(fmtEq(R.a, R.b, R.c)), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 13, color: K.dim, marginBottom: 6 } }, "\u724C\u5361 ", Math.min(ci + 1, deck.length), " / ", deck.length, "\u3000\u25CF \u9ED1\u5B50 = \u662F\u89E3\u3000\u25CB \u767D\u5B50 = \u4E0D\u662F\u89E3"), step !== "over" && /* @__PURE__ */ React.createElement("div", { style: { display: "inline-block", padding: "10px 18px", borderRadius: 12, border: `2px solid ${K.text}`, fontSize: 22, fontWeight: 800, fontFamily: "'JetBrains Mono',monospace", marginBottom: 12, background: "#fffdf7" } }, "x = ", fmtNum(x), "\uFF0Cy = ", fmtNum(y)), step === "calc" && /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement(P, null, "\u628A\u9019\u7D44\u6578\u4EE3\u5165\u5DE6\u908A ", /* @__PURE__ */ React.createElement("b", null, fmtEq(R.a, R.b, R.c).split(" =")[0]), "\uFF0C\u7B97\u51FA\u591A\u5C11\uFF1F"), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 10, alignItems: "center" } }, /* @__PURE__ */ React.createElement("input", { style: inp, value: calc, onChange: (e) => setCalc(e.target.value), onKeyDown: (e) => e.key === "Enter" && checkCalc() }), /* @__PURE__ */ React.createElement("button", { style: bigBtn(K.blue), onClick: checkCalc }, "\u6AA2\u67E5"))), step === "judge" && /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement(P, null, "\u5B83\u662F ", fmtEq(R.a, R.b, R.c), " \u7684\u89E3\u55CE\uFF1F"), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 10 } }, /* @__PURE__ */ React.createElement("button", { style: bigBtn("#1f1f1f"), onClick: () => judge(true) }, "\u25CF \u662F\u89E3"), /* @__PURE__ */ React.createElement("button", { style: bigBtn("#ffffff", K.text), onClick: () => judge(false) }, "\u25CB \u4E0D\u662F\u89E3"))), step === "place" && /* @__PURE__ */ React.createElement(P, null, "\u{1F446} \u5728\u68CB\u76E4\u4E0A\u9EDE\u51FA ", /* @__PURE__ */ React.createElement("b", null, fmtPt(x, y)), " \u7684\u4F4D\u7F6E\u3002"), step === "over" && /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement(P, null, deck.length, " \u5F35\u724C\u90FD\u653E\u597D\u4E86\uFF01\u770B\u770B\u68CB\u76E4\u4E0A\u7684\u9ED1\u5B50\u548C\u767D\u5B50\u3002"), /* @__PURE__ */ React.createElement("button", { style: bigBtn(K.accent), onClick: nextPhase }, "\u89C0\u5BDF\u9ED1\u5B50 \u2192")), fb(msg));
+  } else if (phase === "place") {
+    const [x, y] = card || [0, 0];
+    task = /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 13, color: K.dim, marginBottom: 6 } }, "\u68CB\u5B50 ", Math.min(ci + 1, deck.length), " / ", deck.length), step !== "over" ? /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("div", { style: { display: "inline-block", padding: "10px 18px", borderRadius: 12, border: `2px solid ${K.text}`, fontSize: 22, fontWeight: 800, fontFamily: "'JetBrains Mono',monospace", marginBottom: 12, background: "#fffdf7" } }, fmtPt(x, y)), /* @__PURE__ */ React.createElement(P, null, "\u{1F446} \u5728\u68CB\u76E4\u4E0A\u9EDE\u51FA\u9019\u500B\u9EDE\uFF0C\u653E\u4E00\u9846\u68CB\u5B50\u3002")) : /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement(P, null, "6 \u9846\u68CB\u5B50\u90FD\u653E\u597D\u4E86\u3002"), /* @__PURE__ */ React.createElement("button", { style: bigBtn(K.accent), onClick: nextPhase }, "\u5B83\u5011\u6392\u6210\u4EC0\u9EBC\uFF1F \u2192")), fb(msg));
+  } else if (phase === "shape") {
+    task = /* @__PURE__ */ React.createElement("div", null, eqBig(fmtEq(R.a, R.b, R.c)), !shapeOk ? /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement(P, null, "\u53EA\u770B", /* @__PURE__ */ React.createElement("b", null, "\u9ED1\u5B50"), "\uFF08\u662F\u89E3\u7684\u9EDE\uFF09\uFF0C\u5B83\u5011\u6392\u6210\u4EC0\u9EBC\u6A23\u5B50\uFF1F"), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 10, flexWrap: "wrap" } }, ["\u6392\u6210\u4E00\u76F4\u7DDA", "\u6392\u6210\u4E00\u689D\u66F2\u7DDA", "\u770B\u4E0D\u51FA\u898F\u5F8B"].map((t, i) => /* @__PURE__ */ React.createElement("button", { key: t, style: bigBtn(i ? "transparent" : "transparent", K.text), onClick: () => {
+      if (i === 0) {
+        setShapeOk(true);
+        setLineOn(true);
+        setMsg({ ok: true, t: "\u9ED1\u5B50\u90FD\u5728\u540C\u4E00\u689D\u76F4\u7DDA\u4E0A\uFF0C\u767D\u5B50\u90FD\u4E0D\u5728\u9019\u689D\u7DDA\u4E0A\u3002" });
+      } else setMsg({ ok: false, t: "\u62FF\u4E00\u628A\u5C3A\u653E\u5728\u9ED1\u5B50\u4E0A\u6BD4\u6BD4\u770B\uFF0C\u5B83\u5011\u6703\u4E0D\u6703\u525B\u597D\u90FD\u78B0\u5230\u5C3A\uFF1F\u767D\u5B50\u5462\uFF1F" });
+    } }, t)))) : /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement(P, null, R.key === "r1" ? /* @__PURE__ */ React.createElement(React.Fragment, null, "\u4F8B\u5982 x = 4\u3001y = 1 \u662F\u89E3\uFF0C\u6240\u4EE5 (4, 1) \u5728 x + 2y = 6 \u7684\u5716\u5F62\u4E0A\uFF1Bx = \u22122\u3001y = \u22124 \u4E0D\u662F\u89E3\uFF0C\u6240\u4EE5 (\u22122, \u22124) \u4E0D\u5728\u5716\u5F62\u4E0A\u3002") : /* @__PURE__ */ React.createElement(React.Fragment, null, "\u662F\u89E3\u7684\u9EDE\u6392\u6210\u76F4\u7DDA\uFF0C\u4E0D\u662F\u89E3\u7684\u9EDE\u4E0D\u5728\u7DDA\u4E0A\u3002")), /* @__PURE__ */ React.createElement("button", { style: bigBtn(K.accent), onClick: nextPhase }, "\u4E0B\u4E00\u6B65 \u2192")), fb(msg));
+  } else if (phase === "extend") {
+    const okCount = ext.filter((e) => e.ok).length;
+    task = /* @__PURE__ */ React.createElement("div", null, eqBig(fmtEq(R.a, R.b, R.c)), /* @__PURE__ */ React.createElement(P, null, "\u9019\u689D\u7DDA\u5F80\u5916\u5EF6\u4F38\uFF0C\u9084\u6709\u6C92\u6709\u653E\u68CB\u5B50\u7684\u9EDE\uFF0C\u4F8B\u5982 ", /* @__PURE__ */ React.createElement("b", null, fmtPt(R.extend[0], R.extend[1])), "\u3002\u5B83\u5011\u548C ", fmtEq(R.a, R.b, R.c), " \u6709\u4EC0\u9EBC\u95DC\u4FC2\uFF1F"), !pendExt && !extFinish && /* @__PURE__ */ React.createElement(P, null, "\u{1F446} \u5728", /* @__PURE__ */ React.createElement("b", null, "\u7DDA\u4E0A"), "\u627E\u4E00\u500B\u9084\u6C92\u653E\u68CB\u5B50\u7684\u9EDE\uFF0C\u9EDE\u5B83\u3002", okCount >= 1 && !half && /* @__PURE__ */ React.createElement(React.Fragment, null, "\u3000\u4E5F\u53EF\u4EE5\u6253\u958B\u4E0B\u65B9\u7684\u300C\u534A\u683C\u300D\uFF0C\u8A66\u8A66\u4E0D\u5728\u683C\u5B50\u9EDE\u4E0A\u7684\u9EDE\u3002")), pendExt && /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement(P, null, "\u4F60\u9078\u4E86 ", /* @__PURE__ */ React.createElement("b", null, fmtPt(pendExt.x, pendExt.y)), "\u3002\u4EE3\u5165 ", fmtEq(R.a, R.b, R.c).split(" =")[0], "\uFF0C\u7B97\u51FA\u591A\u5C11\uFF1F"), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 10, alignItems: "center" } }, /* @__PURE__ */ React.createElement("input", { style: inp, value: pendExt.val, onChange: (e) => setPendExt({ ...pendExt, val: e.target.value }) }), /* @__PURE__ */ React.createElement("button", { style: bigBtn(K.blue), onClick: () => {
+      const v = parseAns(pendExt.val), truth = R.a * pendExt.x + R.b * pendExt.y;
+      if (!near(v, truth)) {
+        setMsg({ ok: false, t: "\u518D\u7B97\u4E00\u6B21\uFF1A\u5148\u7B97\u5404\u9805\uFF0C\u518D\u76F8\u52A0\u3002" });
+        return;
+      }
+      const ok = near(truth, R.c);
+      setExt([...ext, { x: pendExt.x, y: pendExt.y, ok }]);
+      setPendExt(null);
+      setMsg(ok ? { ok: true, t: `\u7B49\u65BC ${fmtNum(R.c)}\uFF01${fmtPt(pendExt.x, pendExt.y)} \u6C92\u64FA\u68CB\u5B50\uFF0C\u4F46\u5B83\u4E5F\u662F\u89E3\u3002` } : { ok: false, t: `\u7B49\u65BC ${fmtNum(truth)}\uFF0C\u4E0D\u662F ${fmtNum(R.c)}\uFF0C\u6240\u4EE5\u5B83\u4E0D\u662F\u89E3\u2014\u2014\u770B\u770B\uFF0C\u5B83\u662F\u4E0D\u662F\u4E5F\u4E0D\u5728\u7DDA\u4E0A\uFF1F\u518D\u627E\u4E00\u500B\u7DDA\u4E0A\u7684\u9EDE\u3002` });
+    } }, "\u6AA2\u67E5"))), okCount >= 2 && !extFinish && /* @__PURE__ */ React.createElement("div", { style: { marginTop: 12 } }, /* @__PURE__ */ React.createElement("button", { style: bigBtn(K.accent), onClick: () => {
+      setExtFinish(true);
+      setMsg({ ok: true, t: "\u76F4\u7DDA\u4E0A\u7684\u6BCF\u4E00\u9EDE\u90FD\u662F\u9019\u500B\u65B9\u7A0B\u5F0F\u7684\u89E3\uFF0C\u4E0D\u5728\u76F4\u7DDA\u4E0A\u7684\u9EDE\u90FD\u4E0D\u662F\u89E3\u3002\u6240\u4EE5\u9019\u689D\u76F4\u7DDA\u5C31\u662F " + fmtEq(R.a, R.b, R.c) + " \u7684\u300C\u5716\u5F62\u300D\u3002" });
+    } }, "\u6211\u767C\u73FE\u4E86 \u2192")), fb(msg), extFinish && /* @__PURE__ */ React.createElement("div", { style: { marginTop: 12 } }, /* @__PURE__ */ React.createElement("button", { style: bigBtn(K.accent), onClick: () => {
+      setHalf(false);
+      nextPhase();
+    } }, "\u89E3\u6709\u7121\u9650\u591A\u500B\uFF0C\u8981\u756B\u591A\u5C11\u500B\uFF1F \u2192")));
+  } else if (phase === "remove") {
+    task = /* @__PURE__ */ React.createElement("div", null, eqBig(fmtEq(R.a, R.b, R.c)), /* @__PURE__ */ React.createElement(P, null, "\u89E3\u6709\u7121\u9650\u591A\u500B\uFF0C\u4E0D\u53EF\u80FD\u5168\u90E8\u756B\u51FA\u4F86\u3002\u{1F446} \u9EDE\u9ED1\u5B50\u628A\u5B83\u62FF\u6389\uFF0C\u76F4\u7DDA\u7684\u65B9\u5411\u6703\u6539\u8B8A\u55CE\uFF1F"), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 14, color: K.dim, marginBottom: 8 } }, "\u76EE\u524D\u5269 ", blacksLeft.length, " \u9846\u9ED1\u5B50"), blacksLeft.length === 1 && /* @__PURE__ */ React.createElement("div", { style: { ...{ padding: "10px 12px", borderRadius: 10, background: K.blueLight, color: "#1d4f9a", fontWeight: 600, fontSize: 15, lineHeight: 1.6 } } }, "\u53EA\u5269\u4E00\u9846\uFF1A\u7D93\u904E\u9019\u4E00\u9EDE\u7684\u76F4\u7DDA\u6709\u597D\u591A\u689D\uFF08\u85CD\u8272\u865B\u7DDA\uFF09\uFF0C\u65B9\u5411\u6C7A\u5B9A\u4E0D\u4E86\uFF01"), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 10, alignItems: "center", marginTop: 12, flexWrap: "wrap" } }, /* @__PURE__ */ React.createElement("span", { style: { fontSize: 16 } }, "\u6700\u5C11\u8981\u7559\u5E7E\u9846\u9ED1\u5B50\uFF1F"), /* @__PURE__ */ React.createElement("input", { style: { ...inp, width: 64 }, value: minAns, onChange: (e) => setMinAns(e.target.value) }), /* @__PURE__ */ React.createElement("button", { style: bigBtn(K.blue), onClick: () => {
+      const v = parseAns(minAns);
+      if (v === 2) {
+        setMinOk(true);
+        setMsg({ ok: true, t: "\u5169\u9EDE\u6C7A\u5B9A\u4E00\u689D\u76F4\u7DDA\u3002\u53EA\u8981\u627E\u5230\u4EFB\u610F 2 \u500B\u89E3\uFF0C\u5C31\u80FD\u756B\u51FA\u4E8C\u5143\u4E00\u6B21\u65B9\u7A0B\u5F0F\u7684\u5716\u5F62\u3002" });
+      } else if (v === 1) setMsg({ ok: false, t: "\u62FF\u5230\u53EA\u5269 1 \u9846\u6642\uFF0C\u770B\u770B\u85CD\u8272\u865B\u7DDA\uFF1A\u76F4\u7DDA\u65B9\u5411\u78BA\u5B9A\u55CE\uFF1F" });
+      else setMsg({ ok: false, t: "\u4E00\u9846\u4E00\u9846\u62FF\u6389\u8A66\u8A66\u770B\uFF0C\u62FF\u5230\u54EA\u4E00\u9846\u6642\uFF0C\u76F4\u7DDA\u7684\u65B9\u5411\u5C31\u6C7A\u5B9A\u4E0D\u4E86\uFF1F" });
+    } }, "\u6AA2\u67E5"), removed.length > 0 && /* @__PURE__ */ React.createElement("button", { style: bigBtn("transparent", K.text), onClick: () => setRemoved([]) }, "\u653E\u56DE\u5168\u90E8")), fb(msg), minOk && /* @__PURE__ */ React.createElement("div", { style: { marginTop: 12 } }, /* @__PURE__ */ React.createElement("button", { style: bigBtn(K.accent), onClick: () => {
+      setRemoved([]);
+      nextPhase();
+    } }, "\u54EA\u5169\u500B\u89E3\u6700\u597D\u7B97\uFF1F \u2192")));
+  } else if (phase === "intercept") {
+    const yt = R.c / R.b, xt = R.c / R.a;
+    const okIntc = R.a !== 0 && R.b !== 0;
+    task = /* @__PURE__ */ React.createElement("div", null, eqBig(fmtEq(R.a, R.b, R.c)), okIntc ? /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement(P, null, "\u5169\u500B\u89E3\u6700\u597D\u7B97\u7684\u662F\uFF1A\u8B93 x = 0\u3001\u6216\u8B93 y = 0\u3002"), /* @__PURE__ */ React.createElement("div", { style: { display: "grid", gridTemplateColumns: "auto auto auto", gap: 10, alignItems: "center", justifyContent: "start" } }, /* @__PURE__ */ React.createElement("span", { style: { fontSize: 17 } }, "x = 0 \u6642\uFF0Cy ="), /* @__PURE__ */ React.createElement("input", { style: inp, value: icpt.y0, disabled: icpt.okY, onChange: (e) => setIcpt({ ...icpt, y0: e.target.value }) }), /* @__PURE__ */ React.createElement("button", { style: bigBtn(icpt.okY ? K.ok : K.blue), disabled: icpt.okY, onClick: () => {
+      const v = parseAns(icpt.y0);
+      if (near(v, yt)) {
+        setIcpt({ ...icpt, okY: true });
+        setMsg(null);
+        autoIc();
+      } else setMsg({ ok: false, t: `x = 0 \u6642\uFF0C${fmtEq(R.a, R.b, R.c)} \u8B8A\u6210 ${fmtEq(0, R.b, R.c)}\u3002y \u8981\u662F\u591A\u5C11\uFF0C\u7B49\u865F\u624D\u6210\u7ACB\uFF1F` });
+    } }, icpt.okY ? "\u2714" : "\u6AA2\u67E5"), /* @__PURE__ */ React.createElement("span", { style: { fontSize: 17 } }, "y = 0 \u6642\uFF0Cx ="), /* @__PURE__ */ React.createElement("input", { style: inp, value: icpt.x0, disabled: icpt.okX, onChange: (e) => setIcpt({ ...icpt, x0: e.target.value }) }), /* @__PURE__ */ React.createElement("button", { style: bigBtn(icpt.okX ? K.ok : K.blue), disabled: icpt.okX, onClick: () => {
+      const v = parseAns(icpt.x0);
+      if (near(v, xt)) {
+        setIcpt({ ...icpt, okX: true });
+        setMsg(null);
+        autoIc();
+      } else setMsg({ ok: false, t: `y = 0 \u6642\uFF0C${fmtEq(R.a, R.b, R.c)} \u8B8A\u6210 ${fmtEq(R.a, 0, R.c)}\u3002x \u8981\u662F\u591A\u5C11\uFF0C\u7B49\u865F\u624D\u6210\u7ACB\uFF1F` });
+    } }, icpt.okX ? "\u2714" : "\u6AA2\u67E5")), icpt.okX && icpt.okY && icPts.length < 2 && /* @__PURE__ */ React.createElement(P, null, /* @__PURE__ */ React.createElement("br", null), "\u{1F446} \u5728\u68CB\u76E4\u4E0A\u9EDE\u51FA\u9019\u5169\u500B\u9EDE\uFF1A", fmtPt(0, yt), " \u548C ", fmtPt(xt, 0), "\u3002", (!Number.isInteger(yt) || !Number.isInteger(xt)) && !half && /* @__PURE__ */ React.createElement("b", null, "\uFF08\u6709\u5206\u6578\uFF0C\u8ACB\u6253\u958B\u4E0B\u65B9\u300C\u534A\u683C\u300D\uFF09")), icPts.length === 2 && /* @__PURE__ */ React.createElement("div", { style: { marginTop: 12 } }, fb({ ok: true, t: `\u7528 ${fmtPt(0, yt)}\u3001${fmtPt(xt, 0)} \u5169\u9EDE\u5C31\u756B\u51FA\u4E86 ${fmtEq(R.a, R.b, R.c)} \u7684\u5716\u5F62\u3002\u5B83\u5011\u525B\u597D\u662F\u76F4\u7DDA\u548C y \u8EF8\u3001x \u8EF8\u7684\u4EA4\u9EDE\u3002` }), /* @__PURE__ */ React.createElement("div", { style: { marginTop: 12 } }, /* @__PURE__ */ React.createElement("button", { style: bigBtn(K.accent), onClick: nextPhase }, "\u5B8C\u6210 \u2192")))) : /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement(P, null, "\u9019\u689D\u7DDA\u548C\u5176\u4E2D\u4E00\u500B\u5750\u6A19\u8EF8\u5E73\u884C\uFF0C\u76F4\u63A5\u7528\u5169\u500B\u89E3\u756B\u5716\u5373\u53EF\u3002"), /* @__PURE__ */ React.createElement("button", { style: bigBtn(K.accent), onClick: nextPhase }, "\u5B8C\u6210 \u2192")), fb(msg));
+  } else if (phase === "name") {
+    task = /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement(P, null, "\u9019 6 \u9846\u68CB\u5B50\u90FD\u5728\u540C\u4E00\u689D\u76F4\u7DDA\u4E0A\u3002\u9019\u689D\u76F4\u7DDA\u8A72\u53EB\u4EC0\u9EBC\u540D\u5B57\uFF1F"), !nameOk && /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 10, flexWrap: "wrap" } }, R.options.map((o) => /* @__PURE__ */ React.createElement("button", { key: o.t, style: { ...bigBtn("transparent", K.text), fontFamily: "'JetBrains Mono',monospace", fontSize: 18 }, onClick: () => {
+      if (o.ok) {
+        setNameOk(true);
+        setMsg({ ok: true, t: R.dir === "h" ? "\u6BCF\u4E00\u9846\u68CB\u5B50\u7684 y \u5750\u6A19\u90FD\u662F 3\uFF0Cx \u662F\u591A\u5C11\u90FD\u53EF\u4EE5\u3002\u6240\u4EE5\u9019\u689D\u7DDA\u53EB y = 3\u3002" : "\u6BCF\u4E00\u9846\u68CB\u5B50\u7684 x \u5750\u6A19\u90FD\u662F \u22124\uFF0Cy \u662F\u591A\u5C11\u90FD\u53EF\u4EE5\u3002\u6240\u4EE5\u9019\u689D\u7DDA\u53EB x = \u22124\u3002" });
+      } else setMsg({ ok: false, t: o.msg });
+    } }, o.t))), fb(msg), nameOk && /* @__PURE__ */ React.createElement("div", { style: { marginTop: 12 } }, /* @__PURE__ */ React.createElement("button", { style: bigBtn(K.accent), onClick: nextPhase }, "\u7528\u4EE3\u6578\u9A57\u8B49 \u2192")));
+  } else if (phase === "verify") {
+    const h = R.dir === "h";
+    const asEq = h ? `0x + y = ${fmtNum(R.k)}` : `x + 0y = ${fmtNum(R.k)}`;
+    task = /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement(P, null, "\u628A ", h ? `y = ${fmtNum(R.k)}` : `x = ${fmtNum(R.k)}`, " \u770B\u6210\u4E8C\u5143\u4E00\u6B21\u65B9\u7A0B\u5F0F ", /* @__PURE__ */ React.createElement("b", null, asEq), "\uFF0C\u627E\u5169\u500B\u89E3\uFF1A"), /* @__PURE__ */ React.createElement("div", { style: { display: "grid", gridTemplateColumns: "auto auto", gap: 10, alignItems: "center", justifyContent: "start" } }, /* @__PURE__ */ React.createElement("span", { style: { fontSize: 17 } }, h ? "x = 0 \u6642\uFF0Cy =" : "y = 0 \u6642\uFF0Cx ="), /* @__PURE__ */ React.createElement("input", { style: inp, value: ver.v1, disabled: ver.ok, onChange: (e) => setVer({ ...ver, v1: e.target.value }) }), /* @__PURE__ */ React.createElement("span", { style: { fontSize: 17 } }, h ? "x = 4 \u6642\uFF0Cy =" : "y = 3 \u6642\uFF0Cx ="), /* @__PURE__ */ React.createElement("input", { style: inp, value: ver.v2, disabled: ver.ok, onChange: (e) => setVer({ ...ver, v2: e.target.value }) })), !ver.ok && /* @__PURE__ */ React.createElement("div", { style: { marginTop: 12 } }, /* @__PURE__ */ React.createElement("button", { style: bigBtn(K.blue), onClick: () => {
+      const a = parseAns(ver.v1), b = parseAns(ver.v2);
+      if (near(a, R.k) && near(b, R.k)) {
+        setVer({ ...ver, ok: true });
+        setMsg({ ok: true, t: h ? `\u4E0D\u7BA1 x \u662F\u591A\u5C11\uFF0C0x \u90FD\u662F 0\uFF0C\u6240\u4EE5 y \u6C38\u9060\u662F ${fmtNum(R.k)}\u3002y = c \u7684\u5716\u5F62\u662F\u6C34\u5E73\u7DDA\uFF0C\u548C y \u8EF8\u4EA4\u65BC (0, c)\u3002` : `\u4E0D\u7BA1 y \u662F\u591A\u5C11\uFF0C0y \u90FD\u662F 0\uFF0C\u6240\u4EE5 x \u6C38\u9060\u662F ${fmtNum(R.k)}\u3002x = c \u7684\u5716\u5F62\u662F\u925B\u5782\u7DDA\uFF0C\u548C x \u8EF8\u4EA4\u65BC (c, 0)\u3002` });
+      } else setMsg({ ok: false, t: h ? "0 \u4E58\u4EE5\u4EFB\u4F55\u6578\u662F\u591A\u5C11\uFF1F\u90A3 0x + y \u5176\u5BE6\u5C31\u7B49\u65BC\u4EC0\u9EBC\uFF1F" : "0 \u4E58\u4EE5\u4EFB\u4F55\u6578\u662F\u591A\u5C11\uFF1F\u90A3 x + 0y \u5176\u5BE6\u5C31\u7B49\u65BC\u4EC0\u9EBC\uFF1F" });
+    } }, "\u6AA2\u67E5")), fb(msg), ver.ok && /* @__PURE__ */ React.createElement("div", { style: { marginTop: 12 } }, /* @__PURE__ */ React.createElement("button", { style: bigBtn(K.accent), onClick: nextPhase }, "\u5B8C\u6210 \u2192")));
+  } else if (phase === "convert") {
+    const it = R.items[conv.i];
+    task = /* @__PURE__ */ React.createElement("div", null, conv.i < R.items.length ? /* @__PURE__ */ React.createElement(React.Fragment, null, eqBig(it.show), /* @__PURE__ */ React.createElement(P, null, "\u5B83\u7684\u5716\u5F62\u662F\u4EC0\u9EBC\uFF1F\u5148\u5316\u6210\u300C", it.v, " = ?\u300D"), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 10, alignItems: "center" } }, /* @__PURE__ */ React.createElement("span", { style: { fontSize: 20, fontWeight: 700, fontFamily: "'JetBrains Mono',monospace" } }, it.v, " ="), /* @__PURE__ */ React.createElement("input", { style: { ...inp, width: 120 }, value: conv.val, onChange: (e) => setConv({ ...conv, val: e.target.value }), placeholder: "\u53EF\u586B -3/2" }), /* @__PURE__ */ React.createElement("button", { style: bigBtn(K.blue), onClick: () => {
+      const v = parseAns(conv.val);
+      if (near(v, it.k)) {
+        setConv({ i: conv.i + 1, val: "", ok: [...conv.ok, true] });
+        if (!Number.isInteger(it.k)) setHalf(true);
+        setMsg({ ok: true, t: `${it.show} \u2192 ${it.v} = ${fmtNum(it.k)}\uFF0C\u5716\u5F62\u662F${it.v === "x" ? "\u925B\u5782\u7DDA" : "\u6C34\u5E73\u7DDA"}\uFF08\u5DF2\u756B\u5728\u68CB\u76E4\u4E0A\uFF09\u3002` });
+      } else setMsg({ ok: false, t: "\u50CF\u89E3\u4E00\u5143\u4E00\u6B21\u65B9\u7A0B\u5F0F\u4E00\u6A23\uFF1A\u5148\u79FB\u9805\uFF0C\u518D\u628A\u4FC2\u6578\u9664\u6389\u3002" });
+    } }, "\u6AA2\u67E5"))) : /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement(P, null, "\u5169\u689D\u7DDA\u90FD\u756B\u597D\u4E86\u3002"), /* @__PURE__ */ React.createElement("button", { style: bigBtn(K.accent), onClick: nextPhase }, "\u5B8C\u6210 \u2192")), fb(msg));
+  } else if (phase === "done") {
+    const pr = R.kind === "line" ? partnerFor(R.a, R.b, R.c) : null;
+    task = /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 22, fontWeight: 900, color: K.ok, marginBottom: 8 } }, "\u{1F389} \u672C\u95DC\u5B8C\u6210"), R.kind === "line" && /* @__PURE__ */ React.createElement(P, null, fmtEq(R.a, R.b, R.c), " \u7684\u5716\u5F62\u662F\u4E00\u689D\u76F4\u7DDA\uFF1A\u7DDA\u4E0A\u6BCF\u4E00\u9EDE\u90FD\u662F\u89E3\uFF1B\u53EA\u8981\u5169\u500B\u89E3\u5C31\u756B\u5F97\u51FA\u4F86\u3002"), R.kind === "hv" && /* @__PURE__ */ React.createElement(P, null, R.dir === "h" ? "y = c \u7684\u5716\u5F62\u662F\u6C34\u5E73\u7DDA" : "x = c \u7684\u5716\u5F62\u662F\u925B\u5782\u7DDA", "\u3002"), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 10, flexWrap: "wrap" } }, ri < 4 && /* @__PURE__ */ React.createElement("button", { style: bigBtn(K.accent), onClick: () => setRi(ri + 1) }, "\u4E0B\u4E00\u95DC \u2192"), pr && /* @__PURE__ */ React.createElement("a", { style: { ...bigBtn(K.blue), textDecoration: "none", display: "inline-flex", alignItems: "center" }, href: `${LEQ_URL}?eq1=${R.a},${R.b},${R.c}&eq2=${pr.join(",")}`, target: "_blank", rel: "noopener" }, "\u4E0B\u4E00\u7AD9\uFF1A\u518D\u52A0\u4E00\u689D\u7DDA \u2192"), /* @__PURE__ */ React.createElement("button", { style: bigBtn("transparent", K.text), onClick: reset }, "\u9019\u95DC\u518D\u73A9\u4E00\u6B21")));
+  }
+  const startCustom = (a, b, c) => {
+    if (![a, b, c].every(Number.isInteger)) {
+      setCustomMsg("\u8ACB\u8F38\u5165\u6574\u6578\u3002");
+      return;
+    }
+    if (a === 0 || b === 0) {
+      setCustomMsg("x\u3001y \u7684\u4FC2\u6578\u90FD\u4E0D\u80FD\u662F 0\uFF08\u6C34\u5E73\u7DDA\u3001\u925B\u5782\u7DDA\u8ACB\u73A9\u7B2C 3\u30014 \u95DC\uFF09\u3002");
+      return;
+    }
+    const { deck: deck2, solCount } = makeDeck(a, b, c);
+    if (solCount < 3) {
+      setCustomMsg("\u9019\u689D\u7DDA\u5728\u68CB\u76E4\u5167\u7684\u683C\u5B50\u9EDE\u592A\u5C11\uFF08\u5C11\u65BC 3 \u500B\uFF09\uFF0C\u8ACB\u63DB\u4E00\u7D44\u6578\u5B57\u3002");
+      return;
+    }
+    setCustomMsg("");
+    setCustom({ a, b, c });
+    setCustomDeck(deck2);
+    setRi(5);
+  };
+  return /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 20, flexWrap: "wrap", justifyContent: "center", alignItems: "flex-start" } }, /* @__PURE__ */ React.createElement("div", { style: { flex: "1 1 380px", maxWidth: 580 } }, /* @__PURE__ */ React.createElement(
+    "svg",
+    {
+      ref: svgRef,
+      viewBox: `0 0 ${EFULL} ${EFULL}`,
+      style: { width: "100%", height: "auto", background: "#e8cf98", borderRadius: 14, touchAction: "manipulation", cursor: "crosshair", boxShadow: `0 2px 16px ${K.shadow}` },
+      onClick: onBoard
+    },
+    grid,
+    /* @__PURE__ */ React.createElement("text", { x: ebX(EB) + 4, y: ebY(0) - 8, fontSize: "15", fontStyle: "italic", fill: K.axis }, "x"),
+    /* @__PURE__ */ React.createElement("text", { x: ebX(0) + 8, y: ebY(EB) + 4, fontSize: "15", fontStyle: "italic", fill: K.axis }, "y"),
+    /* @__PURE__ */ React.createElement("text", { x: ebX(0) - 7, y: ebY(0) + 17, textAnchor: "end", fontSize: "12", fill: K.text }, "O"),
+    lineEl,
+    fanEl,
+    hvLine,
+    convLines,
+    trapMark,
+    shownStones.map((s, i) => stoneEl(s, "s" + i)),
+    phase === "extend" && R.extend && /* @__PURE__ */ React.createElement("circle", { cx: ebX(R.extend[0]), cy: ebY(R.extend[1]), r: 11, fill: "none", stroke: K.text, strokeWidth: 2, strokeDasharray: "3 3" }),
+    phase === "extend" && ext.map((s, i) => /* @__PURE__ */ React.createElement("g", { key: "e" + i }, /* @__PURE__ */ React.createElement("circle", { cx: ebX(s.x), cy: ebY(s.y), r: 8, fill: s.ok ? K.ok : K.err }), /* @__PURE__ */ React.createElement("text", { x: ebX(s.x), y: ebY(s.y) + 4, textAnchor: "middle", fontSize: "11", fill: "#fff", fontWeight: "900" }, s.ok ? "\u2713" : "\u2717"))),
+    pendExt && /* @__PURE__ */ React.createElement("circle", { cx: ebX(pendExt.x), cy: ebY(pendExt.y), r: 9, fill: "none", stroke: K.blue, strokeWidth: 3 }),
+    icPts.map((p, i) => /* @__PURE__ */ React.createElement("circle", { key: "i" + i, cx: ebX(p[0]), cy: ebY(p[1]), r: 10, fill: "#1f1f1f", stroke: K.ok, strokeWidth: 3 }))
+  ), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 8, fontSize: 14, color: K.dim, flexWrap: "wrap", gap: 8 } }, /* @__PURE__ */ React.createElement("label", { style: { display: "flex", alignItems: "center", gap: 6, cursor: "pointer", fontSize: 15 } }, /* @__PURE__ */ React.createElement("input", { type: "checkbox", checked: half, onChange: (e) => setHalf(e.target.checked), style: { width: 20, height: 20 } }), " \u534A\u683C\uFF08\u53EF\u4EE5\u653E x \u6216 y \u662F \xBD \u7684\u9EDE\uFF09"), /* @__PURE__ */ React.createElement("span", null, "\u68CB\u76E4\u53EA\u662F\u8F14\u52A9\uFF1A\u683C\u5B50\u53EF\u4EE5\u4E00\u76F4\u7D30\u5206\u4E0B\u53BB"))), /* @__PURE__ */ React.createElement("div", { style: { flex: "1 1 300px", maxWidth: 420, display: "flex", flexDirection: "column", gap: 14 } }, /* @__PURE__ */ React.createElement("div", { style: { ...box, padding: 12 } }, /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 6, flexWrap: "wrap" } }, ["\u7B2C1\u95DC", "\u7B2C2\u95DC", "\u7B2C3\u95DC", "\u7B2C4\u95DC", "\u7B2C5\u95DC", "\u81EA\u8A02"].map((t, i) => /* @__PURE__ */ React.createElement(
+    "button",
+    {
+      key: t,
+      onClick: () => setRi(i === 5 ? customDeck ? 5 : ri : i) || i === 5 && !customDeck && setCustomMsg("\u8ACB\u5728\u4E0B\u65B9\u8F38\u5165\u65B9\u7A0B\u5F0F"),
+      style: { padding: "7px 11px", borderRadius: 8, fontSize: 14, fontWeight: 700, cursor: "pointer", border: ri === i ? `2px solid ${K.accent}` : `1px solid ${K.grid}`, background: ri === i ? K.accentLight : "transparent", color: ri === i ? K.accent : K.dim }
+    },
+    t
+  )))), /* @__PURE__ */ React.createElement("div", { style: box }, /* @__PURE__ */ React.createElement("h3", { style: { margin: "0 0 8px", fontSize: 17, color: K.accent } }, R.title), task), /* @__PURE__ */ React.createElement("details", { style: { ...box, padding: 14 } }, /* @__PURE__ */ React.createElement("summary", { style: { cursor: "pointer", fontWeight: 700, color: K.blue, fontSize: 15 } }, "\u2699 \u81EA\u8A02\u65B9\u7A0B\u5F0F ax + by = c"), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 6, alignItems: "center", marginTop: 10, flexWrap: "wrap", fontSize: 17, fontFamily: "'JetBrains Mono',monospace" } }, /* @__PURE__ */ React.createElement("input", { style: { ...inp, width: 54, fontSize: 17 }, value: cIn.a, onChange: (e) => setCIn({ ...cIn, a: e.target.value }) }), "x +", /* @__PURE__ */ React.createElement("input", { style: { ...inp, width: 54, fontSize: 17 }, value: cIn.b, onChange: (e) => setCIn({ ...cIn, b: e.target.value }) }), "y =", /* @__PURE__ */ React.createElement("input", { style: { ...inp, width: 54, fontSize: 17 }, value: cIn.c, onChange: (e) => setCIn({ ...cIn, c: e.target.value }) }), /* @__PURE__ */ React.createElement("button", { style: bigBtn(K.blue), onClick: () => startCustom(parseAns(cIn.a), parseAns(cIn.b), parseAns(cIn.c)) }, "\u958B\u59CB")), customMsg && /* @__PURE__ */ React.createElement("div", { style: { marginTop: 8, color: K.err, fontSize: 14 } }, customMsg))));
+}
+
+function FlowBar({ mode, setMode }) {
+  const st = (on) => ({ padding: "6px 12px", borderRadius: 999, fontSize: 14, fontWeight: 700, border: on ? "2px solid " + K.accent : "1px solid " + K.grid, background: on ? K.accentLight : "#fff", color: on ? K.accent : K.text, cursor: "pointer", textDecoration: "none", fontFamily: "'Noto Sans TC',sans-serif" });
+  const arrow = React.createElement("span", { style: { color: K.dim, fontWeight: 700 } }, "\u2192");
+  return React.createElement("div", { style: { display: "flex", gap: 8, justifyContent: "center", alignItems: "center", flexWrap: "wrap", marginTop: 10 } },
+    React.createElement("span", { style: { fontSize: 13, color: K.dim } }, "\u5B78\u7FD2\u8DEF\u5F91"),
+    React.createElement("button", { style: st(mode !== "eq"), onClick: () => setMode("plot") }, "\u2460 \u5750\u6A19\u6696\u8EAB"), arrow,
+    React.createElement("button", { style: st(mode === "eq"), onClick: () => setMode("eq") }, "\u2461 \u65B9\u7A0B\u5F0F\u7684\u5716\u5F62"), arrow,
+    React.createElement("a", { style: st(false), href: LEQ_URL, target: "_blank", rel: "noopener" }, "\u2462 \u5169\u689D\u7DDA\u7684\u4EA4\u9EDE \u2197"));
+}
+
 function App() {
-  const [mode, setMode] = useState("plot");
+  const _qs = new URLSearchParams(location.search);
+  const _eqParam = (_qs.get("eq") || "").split(",").map(Number);
+  const initEq = _eqParam.length === 3 && _eqParam.every(Number.isInteger) ? _eqParam : null;
+  const [mode, setMode] = useState(_qs.get("mode") === "eq" || initEq ? "eq" : "plot");
   const [difficulty, setDifficulty] = useState("all");
   const [numPoints, setNumPoints] = useState(3);
   const [customNum, setCustomNum] = useState("");
@@ -829,7 +1357,10 @@ function App() {
       fontSize: 13,
       margin: "4px 0 0"
     }
-  }, "\u8A8D\u8B58\u76F4\u89D2\u5750\u6A19\u5E73\u9762\u4E0A\u7684\u9EDE")), /*#__PURE__*/React.createElement("div", {
+  }, "\u8A8D\u8B58\u76F4\u89D2\u5750\u6A19\u5E73\u9762\u4E0A\u7684\u9EDE\uFF0C\u4EE5\u53CA\u4E8C\u5143\u4E00\u6B21\u65B9\u7A0B\u5F0F\u7684\u5716\u5F62"), /*#__PURE__*/React.createElement(FlowBar, {
+    mode: mode,
+    setMode: setMode
+  })), /*#__PURE__*/React.createElement("div", {
     style: {
       display: "flex",
       justifyContent: "center",
@@ -850,7 +1381,12 @@ function App() {
       setQuizResults(null);
     },
     style: modeBtn(mode === "quiz", K.blue)
-  }, "\uD83E\uDDE9 \u731C\u5750\u6A19\u6A21\u5F0F")), /*#__PURE__*/React.createElement("div", {
+  }, "\uD83E\uDDE9 \u731C\u5750\u6A19\u6A21\u5F0F"), /*#__PURE__*/React.createElement("button", {
+    onClick: () => setMode("eq"),
+    style: modeBtn(mode === "eq", "#1f1f1f")
+  }, "\u265F \u65B9\u7A0B\u5F0F\u68CB\u76E4")), mode === "eq" ? /*#__PURE__*/React.createElement(EqBoard, {
+    initEq: initEq
+  }) : /*#__PURE__*/React.createElement("div", {
     style: {
       display: "flex",
       gap: 20,
